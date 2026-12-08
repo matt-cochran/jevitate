@@ -5,11 +5,14 @@
  * unchanged (#232). `op` / `forcedNote` come from the loop's repeated-type check.
  */
 
+import { descriptorToLocator } from "@jevitate/recorder";
 import { act } from "../act.js";
 import {
+  REPLY_KEEP_CHARS,
   STUCK_TURNS,
   lastQuestion,
-  newPageText,
+  isReply,
+  newTurnText,
   readPageText,
   repetitiveTurns,
   sameMessage,
@@ -18,12 +21,24 @@ import {
 } from "../conversation.js";
 import type { Decision } from "../decide.js";
 import { chatReply } from "../fill.js";
+import { redactPageText } from "../redact.js";
 import { monitorFor } from "../page-monitor.js";
 import { backgroundEndpoints, requestsStartedSince, writesStartedSince } from "../stuck-actions.js";
 import type { RunContext } from "./context.js";
 import { firstLine, keyOf, noReply, quote } from "./helpers.js";
 import { MAX_REPEAT_TYPE_SIGNALS } from "./limits.js";
 import type { ActStep, Flow } from "./step.js";
+
+/** BROWSER CODE — local reply evidence must come from a visible conversation log or assistant turn. */
+function composerReplyText(field: Element): string {
+  const selector = '[role="log"], [data-message-author-role="assistant"], [data-role="assistant"]';
+  const root = field.getRootNode() as Document | ShadowRoot;
+  const scope = field.closest('dialog, [role="dialog"], section, [role="region"]') ?? root;
+  return Array.from(scope.querySelectorAll<HTMLElement>(selector))
+    .filter((node) => !node.parentElement?.closest(selector) && node.getClientRects().length > 0 && getComputedStyle(node).visibility !== "hidden")
+    .map((node) => node.innerText)
+    .join("\n");
+}
 
 export async function handleMessage(ctx: RunContext, step: ActStep, op: Decision["op"], forcedNote: string | null): Promise<Flow> {
   const { cfg } = ctx;
@@ -83,6 +98,11 @@ export async function handleMessage(ctx: RunContext, step: ActStep, op: Decision
   }
   if (op === "send") {
     const baseline = await readPageText(ctx.page, ctx.secrets);
+    const readLocalReply = async (): Promise<string> => redactPageText(
+      await descriptorToLocator(ctx.page, control.descriptor).evaluate(composerReplyText, undefined, { timeout: 1_000 }).catch(() => ""),
+      ctx.secrets,
+    );
+    const localBaseline = await readLocalReply();
     const before = new Set(keys.keys());
     const sendBackground = backgroundEndpoints(monitorFor(ctx.page), at, ctx.turnWrites);
     const r = await act(cfg.actor, { op: "send", control, value: message, candidates: snap.controls });
@@ -93,18 +113,17 @@ export async function handleMessage(ctx: RunContext, step: ActStep, op: Decision
       if (await ctx.noteFailedAct(control, r.reason)) return "stop";
       return "continue";
     }
-    // #241: a send that started no request and changed nothing on the page was not sent (Enter
+    // #241: a send that started no request and showed no new assistant reply was not sent (Enter
     // in a field whose real submit is a separate control): a failed send, never a pending reply.
     const checkedFrom = ctx.now();
     await monitorFor(ctx.page).waitSettled({ ceilingMs: 3_000 }).catch(() => undefined);
-    if (
-      requestsStartedSince(monitorFor(ctx.page), at, sendBackground).length === 0 &&
-      newPageText(baseline, await readPageText(ctx.page, ctx.secrets), "").trim() === ""
-    ) {
+    const requested = requestsStartedSince(monitorFor(ctx.page), at, sendBackground).length > 0;
+    const localReply = requested ? "" : newTurnText(localBaseline, await readLocalReply(), message);
+    if (!requested && !isReply(localReply)) {
       // The send owns no read the page starts from here on (its first background poll): a later
       // quiet `wait` is not made busy by it.
       monitorFor(ctx.page).markActionInert();
-      const reason = `message was not sent: ${r.submittedVia?.kind === "click" ? `clicking ${quote(r.submittedVia.control.name, 40)}` : "Enter"} in ${quote(control.name || control.summary, 60)} started no request and changed nothing on the page`;
+      const reason = `message was not sent: ${r.submittedVia?.kind === "click" ? `clicking ${quote(r.submittedVia.control.name, 40)}` : "Enter"} in ${quote(control.name || control.summary, 60)} started no request and showed no new assistant reply`;
       ctx.history.push(`${reason} — look for a send / continue control that submits it (it may need something else first)`);
       record(false, reason, { op, message });
       ctx.lastActedOp = op;
@@ -124,16 +143,18 @@ export async function handleMessage(ctx: RunContext, step: ActStep, op: Decision
     const checkedMs = ctx.now() - checkedFrom;
     // The send's own writes (started by now: the not-sent check above settled) — never background.
     for (const k of writesStartedSince(monitorFor(ctx.page), at, ctx.isWrite)) if (!sendBackground.has(k)) ctx.turnWrites.add(k);
-    const listened = await waitForReply(ctx.page, {
-      secrets: ctx.secrets,
-      baseline,
-      sent: message,
-      sentAt: at,
-      background: sendBackground,
-      timeoutMs: Math.max(1, ctx.replyWaitMs - checkedMs),
-      ceilingMs: Math.max(1, ctx.replyCeilingMs - checkedMs),
-      quietMs: ctx.replyQuietMs,
-    });
+    const listened: ReplyResult = isReply(localReply)
+      ? { received: true, text: localReply.slice(0, REPLY_KEEP_CHARS), waitedMs: 0, endedBy: "reply" }
+      : await waitForReply(ctx.page, {
+          secrets: ctx.secrets,
+          baseline,
+          sent: message,
+          sentAt: at,
+          background: sendBackground,
+          timeoutMs: Math.max(1, ctx.replyWaitMs - checkedMs),
+          ceilingMs: Math.max(1, ctx.replyCeilingMs - checkedMs),
+          quietMs: ctx.replyQuietMs,
+        });
     const reply: ReplyResult = { ...listened, waitedMs: listened.waitedMs + checkedMs };
     // #390: the reply is told below — the progress check does not tell its text again.
     ctx.replyTold = reply.received;
