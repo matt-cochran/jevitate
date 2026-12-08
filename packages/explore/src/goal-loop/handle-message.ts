@@ -12,6 +12,7 @@ import {
   STUCK_TURNS,
   lastQuestion,
   isReply,
+  newPageText,
   newTurnText,
   readPageText,
   repetitiveTurns,
@@ -118,8 +119,15 @@ export async function handleMessage(ctx: RunContext, step: ActStep, op: Decision
     const checkedFrom = ctx.now();
     await monitorFor(ctx.page).waitSettled({ ceilingMs: 3_000 }).catch(() => undefined);
     const requested = requestsStartedSince(monitorFor(ctx.page), at, sendBackground).length > 0;
-    const localReply = requested ? "" : newTurnText(localBaseline, await readLocalReply(), message);
-    if (!requested && !isReply(localReply)) {
+    const localText = requested ? "" : await readLocalReply();
+    const sentText = redactPageText(message, ctx.secrets);
+    const localReply = requested ? "" : newTurnText(localBaseline, localText, sentText);
+    // A new echo in the conversation log confirms submission, while only an assistant turn can ground a report.
+    const normalizedMessage = sentText.replace(/\s+/g, " ").trim();
+    const echoed = normalizedMessage !== "" && newPageText(localBaseline, localText, "")
+      .split("\n")
+      .some((line) => line.replace(/^you:\s*/i, "") === normalizedMessage);
+    if (!requested && !echoed && !isReply(localReply)) {
       // The send owns no read the page starts from here on (its first background poll): a later
       // quiet `wait` is not made busy by it.
       monitorFor(ctx.page).markActionInert();
@@ -143,14 +151,18 @@ export async function handleMessage(ctx: RunContext, step: ActStep, op: Decision
     const checkedMs = ctx.now() - checkedFrom;
     // The send's own writes (started by now: the not-sent check above settled) — never background.
     for (const k of writesStartedSince(monitorFor(ctx.page), at, ctx.isWrite)) if (!sendBackground.has(k)) ctx.turnWrites.add(k);
+    const turn = {
+      baseline: requested ? baseline : localBaseline,
+      sent: message,
+      sentAt: at,
+      background: sendBackground,
+      ...(requested ? {} : { readReplyText: readLocalReply }),
+    };
     const listened: ReplyResult = isReply(localReply)
       ? { received: true, text: localReply.slice(0, REPLY_KEEP_CHARS), waitedMs: 0, endedBy: "reply" }
       : await waitForReply(ctx.page, {
           secrets: ctx.secrets,
-          baseline,
-          sent: message,
-          sentAt: at,
-          background: sendBackground,
+          ...turn,
           timeoutMs: Math.max(1, ctx.replyWaitMs - checkedMs),
           ceilingMs: Math.max(1, ctx.replyCeilingMs - checkedMs),
           quietMs: ctx.replyQuietMs,
@@ -165,7 +177,7 @@ export async function handleMessage(ctx: RunContext, step: ActStep, op: Decision
     ctx.awaitingReply = !reply.received;
     ctx.busyWaitedMs = 0;
     ctx.replyWaitedMs = reply.waitedMs;
-    ctx.lastTurn = { baseline, sent: message, sentAt: at, background: sendBackground };
+    ctx.lastTurn = turn;
     ctx.offerBaseline = before;
     ctx.history.push(
       `sent ${quote(message)} via ${via?.kind === "click" ? `"${via.control.name}"` : "Enter"} → ` +

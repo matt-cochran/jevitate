@@ -132,11 +132,11 @@ describe("#891 — local composer submission", () => {
     expect(closed).toBeNull();
   }, 120_000);
 
-  it("rejects a local send that only echoes its input or changes an unrelated status", async () => {
+  it("recognizes a local echo as sent without treating unrelated status as a reply", async () => {
     const { result, closed } = await run("/local-no-reply", "Message");
     const send = result.transcript.find((entry) => entry.op === "send");
-    expect(send?.actOk).toBe(false);
-    expect(send?.reason).toContain('clicking "Add"');
+    expect(send?.actOk).toBe(true);
+    expect(send?.reply).toMatchObject({ received: false, text: "" });
     expect(closed).toBeNull();
   }, 120_000);
 });

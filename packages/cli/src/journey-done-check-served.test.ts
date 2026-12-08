@@ -311,7 +311,8 @@ describe("[realtime] #852 the before reading of a client-rendered done page read
     // Rounding is per phase, so allow 1 ms per phase.
     expect(Math.abs(claimed + t!.unattributedMs - t!.totalMs)).toBeLessThanOrEqual(Object.keys(t!.phases).length + 1);
     expect(claimed).toBeLessThanOrEqual(t!.totalMs + Object.keys(t!.phases).length);
-    for (const phase of ["browserOpen", "stepAction", "stepCheck", "doneCheck", "teardown"]) expect(t!.phases[phase], phase).toBeGreaterThan(0);
+    expect(t!.phases["contextStart"], "contextStart").toBeGreaterThan(0);
+    for (const phase of ["stepAction", "stepCheck", "doneCheck", "teardown"]) expect(t!.phases[phase], phase).toBeGreaterThan(0);
   });
 
   it("#852: a client-rendered done state that becomes true during the run is achieved", async () => {
