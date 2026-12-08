@@ -2,6 +2,7 @@ import type { Answer, Question } from "./judgment.js";
 import type { JevClientCall } from "./jev.js";
 import type { JevProvider } from "./credentials.js";
 import { failureClass, type UsageSink } from "./usage.js";
+import { DEFAULT_OPENROUTER_BASE_URL, openRouterJevBaseUrl } from "./openrouter-base-url.js";
 
 /**
  * The Jev SDK adapter — lives next to `JevJudgmentGateway` (they change together): pure
@@ -12,7 +13,7 @@ import { failureClass, type UsageSink } from "./usage.js";
  * translation is unit-tested) without the SDK's types; hosts (the CLI) just wire the seam.
  *
  * #429: the same seam serves both Jev routes. TypeSafe's own API (`TYPESAFE_API_KEY`) and
- * OpenRouter's System One route (`OPENROUTER_API_KEY`, `POST https://openrouter.ai/api/v1/systemone`)
+ * OpenRouter's System One route (`OPENROUTER_API_KEY`, `POST <OpenRouter base URL>/systemone`, #893)
  * share one wire format, so the OpenRouter route is the same SDK client pointed at OpenRouter's
  * base URL with an OpenRouter model id — and both go through the SAME answer validation
  * (`fromSdkAnswers`) and usage recording.
@@ -133,7 +134,6 @@ interface TypeSafeSdk {
  * OpenRouter's alias for the newest Jev release; the response names the dated snapshot that
  * answered (e.g. `typesafe/jev-1.13-20260917`), which is what usage records.
  */
-export const OPENROUTER_JEV_BASE_URL = "https://openrouter.ai/api";
 export const OPENROUTER_JEV_MODEL = "~typesafe/jev-latest";
 
 /**
@@ -147,9 +147,9 @@ export function jevRouteModel(provider: JevProvider, env: Record<string, string 
 }
 
 /** Client config + request model per Jev route. TypeSafe keeps the SDK defaults (unchanged behaviour). */
-function routeConfig(provider: JevProvider): { baseURL?: string; model?: string; costSource: string } {
+function routeConfig(provider: JevProvider, openRouterBaseUrl: string): { baseURL?: string; model?: string; costSource: string } {
   return provider === "openrouter"
-    ? { baseURL: OPENROUTER_JEV_BASE_URL, model: OPENROUTER_JEV_MODEL, costSource: "provider:openrouter usage.cost" }
+    ? { baseURL: openRouterJevBaseUrl(openRouterBaseUrl), model: OPENROUTER_JEV_MODEL, costSource: "provider:openrouter usage.cost" }
     : { costSource: "provider:typesafe" };
 }
 
@@ -174,7 +174,7 @@ const defaultSdkLoader: SdkLoader = () => {
  * SDK's own token counts. Absent `result.usage` (an unexpected SDK response) counts as 0 tokens
  * rather than throwing — usage accounting must never itself break a judgment call.
  */
-export async function realJevClientCall(load: SdkLoader = defaultSdkLoader, usage?: UsageSink): Promise<JevClientCall> {
+export async function realJevClientCall(load: SdkLoader = defaultSdkLoader, usage?: UsageSink, openRouterBaseUrl: string = DEFAULT_OPENROUTER_BASE_URL): Promise<JevClientCall> {
   const mod: unknown = await load().catch(() => {
     throw new Error("live judgment requires @typesafe-ai/sdk — install it next to the jevitate CLI (npm i @typesafe-ai/sdk)");
   });
@@ -183,7 +183,7 @@ export async function realJevClientCall(load: SdkLoader = defaultSdkLoader, usag
   }
   const sdk = mod;
   return async ({ state, questions, authHeader, provider = "typesafe" }) => {
-    const route = routeConfig(provider);
+    const route = routeConfig(provider, openRouterBaseUrl);
     const client = new sdk.TypeSafeClient({ apiKey: apiKeyFromAuthHeader(authHeader), ...(route.baseURL === undefined ? {} : { baseURL: route.baseURL }) });
     const requested = route.model ?? (typeof client.defaultModel === "string" ? client.defaultModel : undefined);
     let result: { answers: unknown; usage: SdkUsage; model?: string };

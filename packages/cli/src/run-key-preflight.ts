@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import {
   featureKeys,
   KEY_PROVIDERS,
-  KEY_VERIFY_URLS,
+  keyVerifyUrl,
   MissingCredentialError,
   looksLikeOtherKey,
   verifyKey,
@@ -13,6 +13,7 @@ import {
   type KeyVerdict,
   type VerifyFetch,
 } from "@jevitate/ai-core";
+import { resolveOpenRouterGatewayBaseUrl } from "./openrouter-config.js";
 
 /**
  * #291 (runs): a run that needs live AI keys (`explore --real`, `check`, `journey run/annotate/demo
@@ -73,11 +74,11 @@ export function keyPreflightDisabled(env: Record<string, string | undefined>): b
   return /^(?:1|true|yes)$/i.test((env[NO_KEY_VERIFY_ENV] ?? "").trim());
 }
 
-async function verdictFor(key: CredentialKey, value: string, fetchFn: VerifyFetch): Promise<KeyVerdict> {
-  const id = cacheKey(key, value);
+async function verdictFor(key: CredentialKey, value: string, fetchFn: VerifyFetch, baseUrl: string): Promise<KeyVerdict> {
+  const id = `${baseUrl}|${cacheKey(key, value)}`;
   const hit = cache.get(id);
   if (hit !== undefined) return hit;
-  const pending = verifyKey(key, value, fetchFn);
+  const pending = verifyKey(key, value, fetchFn, undefined, baseUrl);
   cache.set(id, pending);
   const verdict = await pending;
   // An unreachable provider proves nothing: a later build may check again.
@@ -95,14 +96,15 @@ export async function preflightRunKeys(
   opts: { readonly env: Record<string, string | undefined>; readonly fetchFn: VerifyFetch; readonly jevProvider?: JevProvider },
 ): Promise<void> {
   if (keyPreflightDisabled(opts.env)) return;
+  const baseUrl = resolveOpenRouterGatewayBaseUrl(opts.env);
   for (const feature of features) {
     const invalid: Array<{ key: CredentialKey; httpStatus: number; looksLike: CredentialKey | null }> = [];
     // #429: judgment verifies only the key of the Jev route it will use.
     for (const key of featureKeys(feature, store, opts.jevProvider)) {
-      if (KEY_VERIFY_URLS[key] === undefined) continue;
+      if (keyVerifyUrl(key) === undefined) continue;
       const value = store.read(key);
       if (value === undefined || value.trim() === "") continue;
-      const verdict = await verdictFor(key, value.trim(), opts.fetchFn);
+      const verdict = await verdictFor(key, value.trim(), opts.fetchFn, baseUrl);
       if (verdict.status === "invalid") invalid.push({ key, httpStatus: verdict.httpStatus, looksLike: looksLikeOtherKey(key, value.trim()) });
     }
     if (invalid.length > 0) throw new InvalidCredentialError(feature, invalid);

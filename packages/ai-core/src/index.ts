@@ -7,6 +7,7 @@ export * from "./redaction.js";
 export * from "./generation.js";
 export * from "./model-policy.js";
 export * from "./openrouter.js";
+export * from "./openrouter-base-url.js";
 export * from "./judgment.js";
 export * from "./jev.js";
 export * from "./jev-sdk-adapter.js";
