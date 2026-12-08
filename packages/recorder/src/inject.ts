@@ -88,6 +88,11 @@ export function installRecorderListener(isSecret: SecretFieldPredicate): void {
   const gatherFacts = (el: Element): Record<string, unknown> => {
     const norm = (s: string | null): string => (s === null ? "" : s.replace(/\s+/g, " ").trim());
     const attr = (name: string): string | null => el.getAttribute(name);
+    const root = el.getRootNode() as Document | ShadowRoot;
+    const labelledby = (attr("aria-labelledby") ?? "").split(/\s+/)
+      .map((id) => id === "" ? "" : norm(root.getElementById?.(id)?.textContent ?? null))
+      .filter((name) => name !== "")
+      .join(" ");
     const isGenerated = (v: string): boolean =>
       GENERATED_PATTERNS.some((p) => new RegExp(p).test(v));
 
@@ -163,6 +168,7 @@ export function installRecorderListener(isSecret: SecretFieldPredicate): void {
         tagName === "select" &&
         (el.hasAttribute("multiple") || Number(attr("size") ?? "1") > 1),
       ariaLabel: attr("aria-label"),
+      ...(labelledby === "" ? {} : { labelledby }),
       text: norm(el.textContent),
       alt: attr("alt"),
       title: attr("title"),

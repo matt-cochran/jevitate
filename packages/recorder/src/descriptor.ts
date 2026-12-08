@@ -180,6 +180,7 @@ export interface ElementFacts {
   readonly inputType: string | null;
   readonly selectIsMulti: boolean;
   readonly ariaLabel: string | null;
+  readonly labelledby?: string;
   /** Whitespace-normalized `textContent`. */
   readonly text: string;
   readonly alt: string | null;
@@ -249,6 +250,11 @@ export function readElementFacts(node: Node, options: ReadFactsOptions): Element
   const el = node as Element;
   const norm = (s: string | null): string => (s === null ? "" : s.replace(/\s+/g, " ").trim());
   const attr = (name: string): string | null => el.getAttribute(name);
+  const root = el.getRootNode() as Document | ShadowRoot;
+  const labelledby = (attr("aria-labelledby") ?? "").split(/\s+/)
+    .map((id) => id === "" ? "" : norm(root.getElementById?.(id)?.textContent ?? null))
+    .filter((name) => name !== "")
+    .join(" ");
   const isGenerated = (v: string): boolean =>
     options.generatedPatterns.some((p) => new RegExp(p).test(v));
   const CSS_IDENT = /^[A-Za-z_][A-Za-z0-9_-]*$/;
@@ -330,6 +336,7 @@ export function readElementFacts(node: Node, options: ReadFactsOptions): Element
       tag === "select" &&
       (el.hasAttribute("multiple") || Number(attr("size") ?? "1") > 1),
     ariaLabel: attr("aria-label"),
+    ...(labelledby === "" ? {} : { labelledby }),
     text: norm(el.textContent),
     alt: attr("alt"),
     title: attr("title"),
@@ -371,11 +378,11 @@ export function roleOf(facts: ElementFacts): string | undefined {
  * Deliberately NOT part of the name: an associated `<label>` (real ARIA name
  * computation would include it). Keeping label out of the name is what makes
  * the `label` rung meaningful — a labelled `<input>` lands on `{label}`
- * rather than on a `{role, name}` derived from the same words. `aria-labelledby`
- * is also out of scope; such an element falls through to a lower rung.
+ * rather than on a `{role, name}` derived from the same words. Explicit
+ * `aria-labelledby` references take priority over `aria-label`.
  */
 function accessibleNameOf(facts: ElementFacts): string | undefined {
-  const candidates: (string | null)[] = [facts.ariaLabel, facts.text];
+  const candidates: (string | null)[] = [facts.labelledby ?? null, facts.ariaLabel, facts.text];
   if (facts.tag === "input" && VALUE_NAMED_INPUT_TYPES.has(facts.inputType ?? "")) {
     candidates.push(facts.value);
   }
