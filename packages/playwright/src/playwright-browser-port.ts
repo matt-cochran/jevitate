@@ -358,16 +358,18 @@ export class PlaywrightBrowserPort implements BrowserPort {
     let page: Page;
     let navGuard: NavigationGuard | undefined;
     try {
-      await grantGeolocation(lease.context, opts);
-      navGuard = await armNavigationGuard(lease.context, opts);
-      page = await withOpenDeadline(
-        lease.context.newPage(),
-        this.#openTimeoutMs,
-        `opening a page did not finish within ${this.#openTimeoutMs}ms: the browser is not answering`,
-        (late) => {
-          late.close().catch(() => undefined);
-        },
-      );
+      page = await timePhase("contextStart", async () => {
+        await grantGeolocation(lease.context, opts);
+        navGuard = await armNavigationGuard(lease.context, opts);
+        return withOpenDeadline(
+          lease.context.newPage(),
+          this.#openTimeoutMs,
+          `opening a page did not finish within ${this.#openTimeoutMs}ms: the browser is not answering`,
+          (late) => {
+            late.close().catch(() => undefined);
+          },
+        );
+      });
     } catch (err) {
       await lease.release().catch(() => undefined);
       throw err;
@@ -412,7 +414,10 @@ export class PlaywrightBrowserPort implements BrowserPort {
     try {
       await grantGeolocation(context, opts);
       navGuard = await armNavigationGuard(context, opts);
-      if (opts.storageState !== undefined) await context.setStorageState(opts.storageState);
+      const { storageState } = opts;
+      if (storageState !== undefined) {
+        await timePhase("storageStateLoad", () => context.setStorageState(storageState));
+      }
       await confirmExtensionsLoaded(context, extensions, this.#openTimeoutMs);
     } catch (err) {
       await context.close().catch(() => undefined);

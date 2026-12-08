@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { FakeClock, PhaseRecorder, installClock, resetClock, withPhaseRecorder } from "@jevitate/domain";
+import { SecretPixelMask } from "./demo-capture.js";
+import { RunScreenshots } from "./run-screenshots.js";
 import { FsJourneyStore, JourneyRegistry } from "@jevitate/journey";
 import type { BrowserPort, BrowserSession, OpenOptions } from "@jevitate/playwright";
 import { runJourneyProgrammatically, lintJourneyById, journeyFixtureBaseDir, resolveProjectMissionFixture, promoteJourney, UnknownJourneyError, WeakJourneyError, JourneyRequiresAuthError } from "./journey-api.js";
@@ -119,6 +122,44 @@ describe("runJourneyProgrammatically", () => {
     expect(opens).toHaveLength(1);
     expect(opens[0]!.storageState).toBe("/tmp/auth-fixture.json");
     expect(result.outcome).not.toBe(undefined);
+  });
+
+  it.each([false, true])("#890: screenshot masking and capture are attributed when screenshot fails=%s", async (fails) => {
+    const dir = await mkdtemp(join(tmpdir(), "journey-screenshot-timing-"));
+    const fake = new FakeClock();
+    installClock(fake);
+    try {
+      const mask = new SecretPixelMask([]);
+      vi.spyOn(mask, "layer").mockReturnValue({
+        async prepare() {
+          await fake.advanceBy(12);
+          return {};
+        },
+      });
+      const shots = new RunScreenshots({ title: "timed Journey", dir, spec: { mode: "steps" }, secrets: [], mask });
+      const page = {
+        isClosed: () => false,
+        url: () => "https://example.test",
+        evaluate: async () => true,
+        async screenshot() {
+          await fake.advanceBy(18);
+          if (fails) throw new Error("capture failed");
+        },
+      } as unknown as BrowserSession["page"];
+      const rec = new PhaseRecorder();
+      const result = await withPhaseRecorder(rec, async () => {
+        await fake.advanceBy(5);
+        await shots.capture(page, { step: 1, what: "timed step" });
+        return shots.finish();
+      });
+      rec.end();
+      expect(rec.snapshot()).toEqual({ totalMs: 35, phases: { screenshotCapture: 30 }, unattributedMs: 5 });
+      expect(result.screenshotPaths).toHaveLength(fails ? 0 : 1);
+      expect(result.screenshotsSkipped).toEqual(fails ? [{ step: 1, reason: "capture failed" }] : undefined);
+    } finally {
+      resetClock();
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 
   it("throws UnknownJourneyError for an unknown journey id", async () => {
