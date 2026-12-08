@@ -1,8 +1,7 @@
+import { DEFAULT_OPENROUTER_BASE_URL, openRouterJevBaseUrl } from "./openrouter-base-url.js";
 import { describe, expect, it } from "vitest";
 import {
-  DEFAULT_OPENROUTER_BASE_URL,
   OpenRouterBaseUrlError,
-  openRouterJevBaseUrl,
   openRouterProviderSettings,
   resolveOpenRouterBaseUrl,
 } from "./index.js";
@@ -41,6 +40,14 @@ describe("resolveOpenRouterBaseUrl (#893)", () => {
     expect(() => resolveOpenRouterBaseUrl({}, "")).toThrow(OpenRouterBaseUrlError);
     expect(() => resolveOpenRouterBaseUrl({ OPENROUTER_BASE_URL: "nope" })).toThrow(/OPENROUTER_BASE_URL/);
     expect(new OpenRouterBaseUrlError("x").code).toBe("E_OPENROUTER_BASE_URL");
+  });
+
+  it("omits invalid URL credentials and configuration values from errors", () => {
+    const credential = "sensitive-token";
+    expect(() => resolveOpenRouterBaseUrl({ OPENROUTER_BASE_URL: `https://user:${credential}@openrouter.ai/api/v1` }))
+      .toThrow(/^OPENROUTER_BASE_URL must be a plain https URL \(no credentials, query or fragment\) such as https:\/\/openrouter\.ai\/api\/v1$/);
+    expect(() => resolveOpenRouterBaseUrl({}, { token: credential }))
+      .toThrow(/^ai\.openrouter\.baseUrl must be an https URL string$/);
   });
 
   it("feeds the provider settings and the Jev route from the one resolved value", () => {

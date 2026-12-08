@@ -134,6 +134,7 @@ interface TypeSafeSdk {
  * OpenRouter's alias for the newest Jev release; the response names the dated snapshot that
  * answered (e.g. `typesafe/jev-1.13-20260917`), which is what usage records.
  */
+export const OPENROUTER_JEV_BASE_URL = openRouterJevBaseUrl(DEFAULT_OPENROUTER_BASE_URL);
 export const OPENROUTER_JEV_MODEL = "~typesafe/jev-latest";
 
 /**

@@ -24,10 +24,10 @@ function validate(raw: string, where: string): string {
   try {
     url = new URL(raw.trim());
   } catch {
-    throw new OpenRouterBaseUrlError(`${where} must be an https URL such as ${DEFAULT_OPENROUTER_BASE_URL}, got ${JSON.stringify(raw)}`);
+    throw new OpenRouterBaseUrlError(`${where} must be an https URL such as ${DEFAULT_OPENROUTER_BASE_URL}`);
   }
   if (url.protocol !== "https:" || url.hostname === "" || url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
-    throw new OpenRouterBaseUrlError(`${where} must be a plain https URL (no credentials, query or fragment) such as ${DEFAULT_OPENROUTER_BASE_URL}, got ${JSON.stringify(raw)}`);
+    throw new OpenRouterBaseUrlError(`${where} must be a plain https URL (no credentials, query or fragment) such as ${DEFAULT_OPENROUTER_BASE_URL}`);
   }
   return `${url.origin}${url.pathname}`.replace(/\/+$/, "");
 }
@@ -40,7 +40,7 @@ export function resolveOpenRouterBaseUrl(env: Readonly<Record<string, string | u
   const fromEnv = env[OPENROUTER_BASE_URL_ENV];
   if (fromEnv !== undefined && fromEnv.trim() !== "") return validate(fromEnv, OPENROUTER_BASE_URL_ENV);
   if (configured !== undefined) {
-    if (typeof configured !== "string") throw new OpenRouterBaseUrlError(`ai.openrouter.baseUrl must be an https URL string, got ${JSON.stringify(configured)}`);
+    if (typeof configured !== "string") throw new OpenRouterBaseUrlError(`ai.openrouter.baseUrl must be an https URL string`);
     return validate(configured, "ai.openrouter.baseUrl");
   }
   return DEFAULT_OPENROUTER_BASE_URL;

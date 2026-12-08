@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import {
   featureKeys,
   KEY_PROVIDERS,
-  keyVerifyUrl,
+  KEY_VERIFY_URLS,
   MissingCredentialError,
   looksLikeOtherKey,
   verifyKey,
@@ -101,7 +101,7 @@ export async function preflightRunKeys(
     const invalid: Array<{ key: CredentialKey; httpStatus: number; looksLike: CredentialKey | null }> = [];
     // #429: judgment verifies only the key of the Jev route it will use.
     for (const key of featureKeys(feature, store, opts.jevProvider)) {
-      if (keyVerifyUrl(key) === undefined) continue;
+      if (KEY_VERIFY_URLS[key] === undefined) continue;
       const value = store.read(key);
       if (value === undefined || value.trim() === "") continue;
       const verdict = await verdictFor(key, value.trim(), opts.fetchFn, baseUrl);

@@ -70,19 +70,14 @@ export type VerifyFetch = (
   },
 ) => Promise<{ readonly status: number; readonly bodyText?: string }>;
 
-/**
- * A non-billable, authenticated GET per provider: OpenRouter's key-info endpoint and TypeSafe's
- * model list (what the SDK itself calls). Both answer 401/403 for a wrong key.
- */
-export function keyVerifyUrl(key: CredentialKey, openRouterBaseUrl: string = DEFAULT_OPENROUTER_BASE_URL): string | undefined {
-  switch (key) {
-    case "OPENROUTER_API_KEY":
-      return `${openRouterBaseUrl}/key`;
-    case "TYPESAFE_API_KEY":
-      return "https://api.typesafe.ai/v1/models";
-    default:
-      return undefined;
-  }
+/** Default verification endpoints. Requests for a configured OpenRouter host use its own key-info endpoint. */
+export const KEY_VERIFY_URLS: Readonly<Partial<Record<CredentialKey, string>>> = {
+  OPENROUTER_API_KEY: `${DEFAULT_OPENROUTER_BASE_URL}/key`,
+  TYPESAFE_API_KEY: "https://api.typesafe.ai/v1/models",
+};
+
+function keyVerifyUrl(key: CredentialKey, openRouterBaseUrl: string): string | undefined {
+  return key === "OPENROUTER_API_KEY" ? `${openRouterBaseUrl}/key` : KEY_VERIFY_URLS[key];
 }
 
 export const KEY_VERIFY_TIMEOUT_MS = 10_000;
@@ -123,7 +118,7 @@ export async function verifyKey(
 }
 
 /** The probe's model: the cheapest generation default; the request is capped at one output token. */
-export const GENERATION_PROBE_MODEL = "openai/gpt-4o-mini";
+const GENERATION_PROBE_MODEL = "openai/gpt-4o-mini";
 
 const PROBE_MESSAGE_MAX = 200;
 
