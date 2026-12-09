@@ -58,7 +58,7 @@ it("belt-and-suspenders: the in-gateway credential guard TRIPS when a poisoned r
 
 describe("openRouterProviderSettings — the live provider gets the key as apiKey", () => {
   it("extracts the bare key from the gateway's Bearer header", () => {
-    expect(openRouterProviderSettings("Bearer sk-or-abc")).toEqual({ apiKey: "sk-or-abc" });
+    expect(openRouterProviderSettings("Bearer sk-or-abc")).toEqual({ apiKey: "sk-or-abc", baseURL: "https://openrouter.ai/api/v1" });
   });
   it("fails closed on a header that is not a single Bearer token", () => {
     expect(() => openRouterProviderSettings("sk-or-abc")).toThrow(/not a Bearer token/);

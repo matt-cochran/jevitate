@@ -17,10 +17,13 @@ export const PHASES = [
   "fixtures",
   "login",
   "browserOpen",
+  "contextStart",
+  "storageStateLoad",
   "stepAction",
   "stepCheck",
   "stepPace",
   "doneCheck",
+  "screenshotCapture",
   "teardown",
   "report",
 ] as const;

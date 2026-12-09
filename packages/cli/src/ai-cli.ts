@@ -30,6 +30,7 @@ import type { CliDeps } from "./program.js";
 import { resolveDataDir } from "./data-dir.js";
 import { loadLocalCredentials } from "./credentials-file.js";
 import { realOpenRouterCall } from "./openrouter-call.js";
+import { resolveOpenRouterGatewayBaseUrl } from "./openrouter-config.js";
 import { resolveUsagePricing } from "./usage-config.js";
 import { emitJsonOrRefusal } from "./cli-refusal.js";
 import { readMaskedLine } from "./masked-input.js";
@@ -136,7 +137,7 @@ export class KeyCheckError extends Error {
  * The pre-persist check for an entered key (#291): a live auth check; `invalid` / `unreachable`
  * refuse it (nothing stored). Returns the verdict cache the post-entry verification reuses.
  */
-export function enteredKeyCheck(fetchFn: VerifyFetch): {
+export function enteredKeyCheck(fetchFn: VerifyFetch, openRouterBaseUrl?: string): {
   check: (key: CredentialKey, value: string) => Promise<void>;
   verdicts: Map<CredentialKey, KeyVerdict>;
   entered: Map<CredentialKey, string>;
@@ -147,7 +148,7 @@ export function enteredKeyCheck(fetchFn: VerifyFetch): {
     verdicts,
     entered,
     check: async (key, value) => {
-      const v = await verifyKey(key, value, fetchFn);
+      const v = await verifyKey(key, value, fetchFn, undefined, openRouterBaseUrl);
       if (v.status === "invalid") {
         throw new KeyCheckError("E_AI_KEY_INVALID", `${key} was rejected by ${KEY_PROVIDERS[key]} (HTTP ${v.httpStatus}) — not stored; check the key and run setup again`);
       }
@@ -188,7 +189,9 @@ export function registerAiCommands(program: Command, deps: CliDeps): void {
       const { env, localConfig } = credentialInputs(deps.ai);
       const fetchFn = deps.ai?.verifyFetch ?? realVerifyFetch;
       let jevProvider: JevProvider | undefined;
+      let openRouterBaseUrl: string;
       try {
+        openRouterBaseUrl = resolveOpenRouterGatewayBaseUrl(env); // #893: a malformed value is refused, never defaulted
         jevProvider = jevProviderOverride(env, flag);
       } catch (err) {
         emitJsonOrRefusal(program, fail("E_INVALID_ARGS", err instanceof Error ? err.message : String(err)), 2);
@@ -204,14 +207,14 @@ export function registerAiCommands(program: Command, deps: CliDeps): void {
           required,
           missing,
           sources,
-          ...(verify ? { verification: await verifyFeatureKeys(feature, store, fetchFn, undefined, jevProvider) } : {}),
+          ...(verify ? { verification: await verifyFeatureKeys(feature, store, fetchFn, undefined, jevProvider, { openRouterBaseUrl, probeGeneration: true }) } : {}),
           ...(feature === "judgment" ? { route: jevRouteReport(store, env, jevProvider) } : {}),
         };
       }
       // A key the provider refuses (or that could not be checked) is not "ready": exit 2, never 0.
       const all = FEATURES.flatMap((f) => data[f].verification ?? []);
       const problems = verificationProblems(all);
-      const exitCode = problems.invalid.length + problems.unreachable.length > 0 ? 2 : 0;
+      const exitCode = problems.invalid.length + problems.unusable.length + problems.unreachable.length > 0 ? 2 : 0;
       const envelope = ok(data);
       if (json) {
         emitJsonOrRefusal(program, envelope, exitCode);
@@ -257,7 +260,8 @@ export function registerAiCommands(program: Command, deps: CliDeps): void {
         }
         const io = injected ?? realSecureIO();
         const fetchFn = deps.ai?.verifyFetch ?? realVerifyFetch;
-        const gate = enteredKeyCheck(fetchFn);
+        const openRouterBaseUrl = resolveOpenRouterGatewayBaseUrl(env);
+        const gate = enteredKeyCheck(fetchFn, openRouterBaseUrl);
         const collected = await collectKeys(feature, store, io, {
           replace: replace === true,
           ...(verify ? { check: gate.check } : {}),
@@ -270,7 +274,7 @@ export function registerAiCommands(program: Command, deps: CliDeps): void {
         const sources = keySources(feature, env, reportLocal, jevProvider);
         const warnings = shadowWarnings(collected, sources);
         // Every key the feature uses is verified, including ones already present ("nothing missing").
-        const verification = verify ? await verifyFeatureKeys(feature, nowStore, fetchFn, gate.verdicts, jevProvider) : undefined;
+        const verification = verify ? await verifyFeatureKeys(feature, nowStore, fetchFn, gate.verdicts, jevProvider, { openRouterBaseUrl }) : undefined;
         const route = feature === "judgment" ? jevRouteReport(envCredentialStore(env, reportLocal), env, jevProvider) : undefined;
         const problems = verificationProblems(verification ?? []);
         if (problems.invalid.length > 0 || problems.unreachable.length > 0) {
@@ -345,7 +349,7 @@ export function registerAiCommands(program: Command, deps: CliDeps): void {
             store,
             catalog: deps.ai?.catalog ?? DEFAULT_CATALOG,
             constraints: deps.ai?.constraints ?? DEFAULT_CONSTRAINTS,
-            call: await realOpenRouterCall((usage = new UsageTracker(resolveUsagePricing(deps.ai?.env ?? process.env)))),
+            call: await realOpenRouterCall((usage = new UsageTracker(resolveUsagePricing(deps.ai?.env ?? process.env))), deps.ai?.env ?? process.env),
           });
         } else if (fake) {
           gateway = new FakeGenerationGateway();

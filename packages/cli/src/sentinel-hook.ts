@@ -20,6 +20,7 @@ import { resolveCatalogDir } from "./catalog-api.js";
 import { CatalogLoader } from "./catalog.js";
 import { loadLocalCredentials } from "./credentials-file.js";
 import { writePathShape } from "./journey-run-record.js";
+import { resolveOpenRouterGatewayBaseUrl } from "./openrouter-config.js";
 import { resolveUsagePricing } from "./usage-config.js";
 import { hasRunHookOwner, registerRunHooks, type PendingAction, type RunHookContext } from "./journey-run-hooks.js";
 
@@ -177,7 +178,7 @@ export function sentinelShadowGateway(deps: SentinelShadowGatewayDeps = {}): Sen
       scope.getStore()?.recordGeneration(u);
     },
   };
-  const build = deps.clientCall ?? ((u: UsageSink) => realJevClientCall(undefined, u));
+  const build = deps.clientCall ?? ((u: UsageSink) => realJevClientCall(undefined, u, resolveOpenRouterGatewayBaseUrl(env)));
   let port: Promise<JudgmentPort> | undefined;
   const portOf = (): Promise<JudgmentPort> => (port ??= build(sink).then((call) => new RetryingJudgmentPort(new JevJudgmentGateway(store, call, provider))));
   return {

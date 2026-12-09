@@ -1,5 +1,6 @@
 import { allowsPlaintextFallback, envAliasesFor, type CredentialKey } from "./credentials.js";
 import { clock } from "@jevitate/domain";
+import { DEFAULT_OPENROUTER_BASE_URL } from "./openrouter-base-url.js";
 
 /**
  * Credential provenance and live verification (#268, #291). Everything here handles key NAMES,
@@ -49,6 +50,8 @@ export function credentialProvenance(
 export type KeyVerdict =
   | { readonly status: "valid" }
   | { readonly status: "invalid"; readonly httpStatus: number }
+  /** #893: the key authenticates but the provider refuses to generate with it (e.g. a region-restricted workspace). */
+  | { readonly status: "unusable"; readonly httpStatus: number; readonly reason: string }
   | { readonly status: "unreachable"; readonly reason: string }
   | { readonly status: "missing" }
   | { readonly status: "skipped" };
@@ -56,17 +59,26 @@ export type KeyVerdict =
 /** The minimal fetch the verifier needs (injectable: tests never touch the network). */
 export type VerifyFetch = (
   url: string,
-  init: { readonly method: "GET"; readonly headers: Record<string, string>; readonly signal: AbortSignal },
-) => Promise<{ readonly status: number }>;
+  init: {
+    readonly method: "GET" | "POST";
+    readonly headers: Record<string, string>;
+    readonly signal: AbortSignal;
+    /** A JSON request body (the generation probe only). */
+    readonly body?: string;
+    /** Ask the transport to return the (size-capped) response text as `bodyText` — only the probe does. */
+    readonly readBody?: boolean;
+  },
+) => Promise<{ readonly status: number; readonly bodyText?: string }>;
 
-/**
- * A non-billable, authenticated GET per provider: OpenRouter's key-info endpoint and TypeSafe's
- * model list (what the SDK itself calls). Both answer 401/403 for a wrong key.
- */
+/** Default verification endpoints. Requests for a configured OpenRouter host use its own key-info endpoint. */
 export const KEY_VERIFY_URLS: Readonly<Partial<Record<CredentialKey, string>>> = {
-  OPENROUTER_API_KEY: "https://openrouter.ai/api/v1/key",
+  OPENROUTER_API_KEY: `${DEFAULT_OPENROUTER_BASE_URL}/key`,
   TYPESAFE_API_KEY: "https://api.typesafe.ai/v1/models",
 };
+
+function keyVerifyUrl(key: CredentialKey, openRouterBaseUrl: string): string | undefined {
+  return key === "OPENROUTER_API_KEY" ? `${openRouterBaseUrl}/key` : KEY_VERIFY_URLS[key];
+}
 
 export const KEY_VERIFY_TIMEOUT_MS = 10_000;
 
@@ -85,8 +97,9 @@ export async function verifyKey(
   value: string,
   fetchFn: VerifyFetch,
   timeoutMs: number = KEY_VERIFY_TIMEOUT_MS,
+  openRouterBaseUrl: string = DEFAULT_OPENROUTER_BASE_URL,
 ): Promise<KeyVerdict> {
-  const url = KEY_VERIFY_URLS[key];
+  const url = keyVerifyUrl(key, openRouterBaseUrl);
   if (url === undefined) throw new Error(`no live verification for ${key}`);
   if (value.trim().length === 0) return { status: "missing" };
   const ctrl = new AbortController();
@@ -96,6 +109,64 @@ export async function verifyKey(
     if (res.status >= 200 && res.status < 300) return { status: "valid" };
     if (res.status === 401 || res.status === 403) return { status: "invalid", httpStatus: res.status };
     return { status: "unreachable", reason: res.status === 429 ? "rate limited (HTTP 429)" : `unexpected HTTP ${res.status}` };
+  } catch (e) {
+    const reason = ctrl.signal.aborted ? `no answer within ${timeoutMs}ms` : (e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "network error";
+    return { status: "unreachable", reason: scrub(reason, value).slice(0, 200) };
+  } finally {
+    clock.clearTimeout(timer);
+  }
+}
+
+/** The probe's model: the cheapest generation default; the request is capped at one output token. */
+const GENERATION_PROBE_MODEL = "openai/gpt-4o-mini";
+
+const PROBE_MESSAGE_MAX = 200;
+
+/** The provider's own words from an error body (`{"error":{"message":…}}`), else its first line — never the key. */
+function providerMessage(bodyText: string | undefined, value: string): string {
+  if (bodyText === undefined || bodyText.trim() === "") return "no message";
+  let text = bodyText.trim();
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (typeof parsed === "object" && parsed !== null && "error" in parsed) {
+      const err = parsed.error;
+      if (typeof err === "string") text = err;
+      else if (typeof err === "object" && err !== null && "message" in err && typeof err.message === "string") text = err.message;
+    }
+  } catch {
+    // not JSON: use the raw text
+  }
+  return scrub(text.split("\n")[0] ?? text, value).slice(0, PROBE_MESSAGE_MAX);
+}
+
+/**
+ * #893: one minimal generation request (`max_tokens: 1`) to `<base>/chat/completions`. The auth
+ * check above never exercises generation, so a key whose workspace is restricted to another host
+ * reads as valid there and is refused here. 2xx → valid; 401/402/403 → unusable with the provider's
+ * message; anything else (a network error, a timeout, 429, 5xx, another 4xx) proves nothing about
+ * the key → unreachable. Run it only after `verifyKey` said valid.
+ */
+export async function verifyGenerationKey(
+  value: string,
+  fetchFn: VerifyFetch,
+  openRouterBaseUrl: string = DEFAULT_OPENROUTER_BASE_URL,
+  timeoutMs: number = KEY_VERIFY_TIMEOUT_MS,
+): Promise<KeyVerdict> {
+  if (value.trim().length === 0) return { status: "missing" };
+  const ctrl = new AbortController();
+  const timer = clock.setTimeout(() => ctrl.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(`${openRouterBaseUrl}/chat/completions`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${value.trim()}`, Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify({ model: GENERATION_PROBE_MODEL, max_tokens: 1, messages: [{ role: "user", content: "ping" }] }),
+      readBody: true,
+      signal: ctrl.signal,
+    });
+    if (res.status >= 200 && res.status < 300) return { status: "valid" };
+    const message = providerMessage(res.bodyText, value);
+    if (res.status === 401 || res.status === 402 || res.status === 403) return { status: "unusable", httpStatus: res.status, reason: message };
+    return { status: "unreachable", reason: res.status === 429 ? "rate limited (HTTP 429)" : `unexpected HTTP ${res.status} on the generation check: ${message}` };
   } catch (e) {
     const reason = ctrl.signal.aborted ? `no answer within ${timeoutMs}ms` : (e instanceof Error ? e.message : String(e)).split("\n")[0] ?? "network error";
     return { status: "unreachable", reason: scrub(reason, value).slice(0, 200) };
@@ -124,6 +195,8 @@ export function describeVerdict(v: KeyVerdict): string {
       return "valid";
     case "invalid":
       return `INVALID (HTTP ${v.httpStatus})`;
+    case "unusable":
+      return `UNUSABLE for generation (HTTP ${v.httpStatus}: ${v.reason})`;
     case "unreachable":
       return `could not verify — ${v.reason}`;
     case "missing":

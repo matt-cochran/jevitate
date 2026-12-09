@@ -298,6 +298,8 @@ export async function readPageHeadings(page: Page, secrets: readonly string[] = 
 
 /** The options of one `waitForReply`. */
 interface ReplyWaitOptions {
+  /** A redacted, conversation-scoped reader for local composer submissions. */
+  readonly readReplyText?: () => Promise<string>;
   readonly baseline: string;
   readonly sent: string;
   /** #219: registered secrets — the page text is read redacted (`baseline` must be read the same way). */
@@ -344,6 +346,7 @@ async function listenForReply(page: Page, opts: ReplyWaitOptions): Promise<Reply
   const secrets = opts.secrets ?? [];
   // The page text is read redacted, so the sent message is compared in the same (redacted) form.
   const sent = redactPageText(opts.sent, secrets);
+  const readReplyText = opts.readReplyText ?? (() => readPageText(page, secrets));
   const monitor = monitorFor(page);
   const started = clock.now();
   const remaining = (): number => ceilingMs - (clock.now() - started);
@@ -365,7 +368,7 @@ async function listenForReply(page: Page, opts: ReplyWaitOptions): Promise<Reply
     // #373: a ceiling reached with no sign of work for the idle patience is idle, not "still busy"
     // (a listen whose idle patience equals its ceiling would otherwise never read as idle).
     if (remaining() <= 0) return result(false, clock.now() - lastActivity >= idleMs ? "idle" : "ceiling");
-    const text = await readPageText(page, secrets);
+    const text = await readReplyText();
     const fresh = newTurnText(opts.baseline, text, sent);
     const t = clock.now();
     if (fresh !== latest) {
@@ -389,7 +392,7 @@ async function listenForReply(page: Page, opts: ReplyWaitOptions): Promise<Reply
       await monitor
         .waitSettled({ quietMs, ceilingMs: Math.max(1, Math.min(remaining(), 15_000)), ignoreRequest: (r) => background.has(endpointKey(r)) })
         .catch(() => undefined);
-      const againText = await readPageText(page, secrets);
+      const againText = await readReplyText();
       const again = newTurnText(opts.baseline, againText, sent);
       const stillBusy =
         (await page.evaluate(visibleBusyIndicator).catch(() => null)) ??

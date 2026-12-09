@@ -4,6 +4,7 @@ import { GEN_TASKS, taskTemperature, type GenTaskKind, type GenInput, type GenOu
 import { type CredentialStore, requireKeys } from "./credentials.js";
 import { assertNoOutboundCredential } from "./credential-guard.js";
 import { redactModelPayload } from "./redaction.js";
+import { DEFAULT_OPENROUTER_BASE_URL } from "./openrouter-base-url.js";
 import { type CatalogModel, type ModelConstraints, selectModel } from "./model-policy.js";
 
 /** The one injectable seam. Production wires the AI SDK's generateText with an
@@ -73,11 +74,12 @@ export class OpenRouterGenerationGateway implements GenerationPort {
  * `@openrouter/ai-sdk-provider` settings for a gateway `Bearer <key>` auth header. The provider
  * reads the key ONLY from `apiKey` (or the OPENROUTER_API_KEY env var) and builds its own
  * `Authorization` header from it — a key passed as a custom header is ignored and the call fails
- * with "OpenRouter API key is missing". Fails closed on a malformed header.
+ * with "OpenRouter API key is missing". Fails closed on a malformed header. `baseUrl` (#893) is the
+ * resolved OpenRouter host (`resolveOpenRouterBaseUrl`).
  */
-export function openRouterProviderSettings(authHeader: string): { apiKey: string } {
+export function openRouterProviderSettings(authHeader: string, baseUrl: string = DEFAULT_OPENROUTER_BASE_URL): { apiKey: string; baseURL: string } {
   const match = /^Bearer\s+(\S+)\s*$/.exec(authHeader);
   const key = match?.[1];
   if (key === undefined) throw new Error("generation auth header is not a Bearer token");
-  return { apiKey: key };
+  return { apiKey: key, baseURL: baseUrl };
 }

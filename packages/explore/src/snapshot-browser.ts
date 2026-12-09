@@ -180,14 +180,15 @@ export function readControlFacts(node: Node): ControlFacts {
     else role = roleByTag[tag] ?? "";
   }
 
-  // Accessible-name approximation in accname order: aria-label -> aria-labelledby -> label ->
+  // Accessible-name approximation in accname order: aria-labelledby -> aria-label -> label ->
   // own text -> placeholder -> value(button-ish) -> nested img alt -> title (#396).
   const ariaLabel = norm(el.getAttribute("aria-label"));
   // #396: accname resolves aria-labelledby to the space-joined text of the referenced ids.
+  const root = el.getRootNode() as Document | ShadowRoot;
   const labelledby = norm(
     (el.getAttribute("aria-labelledby") ?? "")
       .split(/\s+/)
-      .map((id) => norm(id === "" ? null : (document.getElementById(id)?.textContent ?? null)))
+      .map((id) => norm(id === "" ? null : (root.getElementById?.(id)?.textContent ?? null)))
       .join(" "),
   );
   let labelText = "";
@@ -216,8 +217,8 @@ export function readControlFacts(node: Node): ControlFacts {
   const imgAlt = own === "" ? norm(el.querySelector("img[alt]")?.getAttribute("alt") ?? null) : "";
   const title = norm(el.getAttribute("title"));
   const nameCandidates = [
-    ariaLabel,
     labelledby,
+    ariaLabel,
     labelText,
     own,
     placeholder,
@@ -229,7 +230,9 @@ export function readControlFacts(node: Node): ControlFacts {
 
   const enabled = !(el as HTMLInputElement).disabled;
   const checked =
-    inputType === "checkbox" || inputType === "radio" ? (el as HTMLInputElement).checked : null;
+    inputType === "checkbox" || inputType === "radio"
+      ? (el as HTMLInputElement).checked
+      : role === "radio" && el.hasAttribute("aria-checked") ? el.getAttribute("aria-checked") === "true" : null;
 
   const OPAQUE = new Set(["hidden", "file"]);
   const valueBearing =
@@ -382,7 +385,13 @@ export function readListItems(els: Element[], roles: string[]): Array<{ list: nu
       lists.push(container);
       list = lists.length - 1;
     }
-    const name = (el.getAttribute("aria-label") ?? el.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+    const norm = (text: string | null | undefined): string => (text ?? "").replace(/\s+/g, " ").trim();
+    const root = el.getRootNode() as Document | ShadowRoot;
+    const labelledby = (el.getAttribute("aria-labelledby") ?? "").split(/\s+/)
+      .map((id) => id === "" ? "" : norm(root.getElementById?.(id)?.textContent))
+      .filter((name) => name !== "")
+      .join(" ");
+    const name = (labelledby || norm(el.getAttribute("aria-label")) || norm(el.textContent)).slice(0, 200);
     const style = getComputedStyle(el);
     const visible = el.getClientRects().length > 0 && style.visibility !== "hidden" && style.display !== "none";
     return { list, name, visible };
@@ -408,15 +417,16 @@ export function readCheapNames(els: Element[]): string[] {
   return els.map((el) => {
     const labels = (el as unknown as { labels?: NodeListOf<HTMLLabelElement> }).labels;
     // #396: agree with readControlFacts on aria-labelledby and the trailing title fallback.
+    const root = el.getRootNode() as Document | ShadowRoot;
     const labelledby = norm(
       (el.getAttribute("aria-labelledby") ?? "")
         .split(/\s+/)
-        .map((id) => (id === "" ? "" : norm(document.getElementById(id)?.textContent)))
+        .map((id) => (id === "" ? "" : norm(root.getElementById?.(id)?.textContent)))
         .join(" "),
     );
     return (
-      norm(el.getAttribute("aria-label")) ||
       labelledby ||
+      norm(el.getAttribute("aria-label")) ||
       norm(labels?.[0]?.textContent) ||
       (el.tagName.toLowerCase() === "select" ? "" : norm(el.textContent)) ||
       norm(el.getAttribute("placeholder")) ||

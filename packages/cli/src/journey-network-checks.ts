@@ -17,13 +17,27 @@ import type { Actor } from "@jevitate/screenplay";
 import { installFlashRecorder, type StepObserver } from "@jevitate/interpreter";
 import { describeStep } from "@jevitate/journey";
 import { clock } from "@jevitate/domain";
-import { DEFAULT_STEP_RESPONSE_TIMEOUT_MS, evaluateNetworkCheckAwaiting, evaluateOutcomeChecks, type HttpCheckRefResolver, type HttpProbe, type SlowStepFinding, monitorFor, type RequestCapture, type SuccessCheckResult } from "@jevitate/explore";
+import { DEFAULT_STEP_RESPONSE_TIMEOUT_MS, evaluateNetworkCheck, evaluateNetworkCheckAwaiting, evaluateOutcomeChecks, matchGlob, type CapturedRequest, type HttpCheckRefResolver, type HttpProbe, type SlowStepFinding, monitorFor, type RequestCapture, type SuccessCheckResult } from "@jevitate/explore";
 
 /** #486/L2: the largest `--step-response-timeout` / `stepResponseTimeoutMs` accepted (5 minutes): a step never waits longer. */
 export const MAX_STEP_RESPONSE_TIMEOUT_MS = 300_000;
 
 /** How long the network may take to go idle after the last step before the checks read it. */
 const SETTLE_CEILING_MS = 5_000;
+const FINAL_RESPONSE_POLL_MS = 100;
+
+function awaitsStatus(check: NetworkCheck, request: CapturedRequest): boolean {
+  const method = check.method.toUpperCase();
+  return check.kind === "responseStatus" && request.pending === true &&
+    (method === "*" || request.method === method) && matchGlob(check.pathGlob, request.path);
+}
+
+function judgeFinalNetwork(check: NetworkCheck, requests: readonly CapturedRequest[], truncated: boolean): SuccessCheckResult {
+  const result = evaluateNetworkCheck(check, requests, truncated);
+  if (!result.passed || !requests.some((request) => awaitsStatus(check, request))) return result;
+  return { check: result.check, passed: false, unevaluable: true, detail: "not every matching request finished before the response deadline" };
+}
+
 
 /**
  * #402: one failed assertion site from the last `run`, as structured data. The same sites the joined
@@ -228,6 +242,15 @@ export class JourneyOutcomeChecks {
     };
   }
 
+  async #awaitFinalResponses(capture: RequestCapture, checks: readonly NetworkCheck[]): Promise<void> {
+    const deadline = clock.monotonicMs() + this.#responseTimeoutMs;
+    while (capture.sent().some((request) => checks.some((check) => awaitsStatus(check, request)))) {
+      const remaining = deadline - clock.monotonicMs();
+      if (remaining <= 0) return;
+      await clock.sleep(Math.min(FINAL_RESPONSE_POLL_MS, remaining));
+    }
+  }
+
   #stopCaptures(monitor: ReturnType<typeof monitorFor>, capture: RequestCapture): void {
     monitor.stopCapture(capture);
     for (const s of this.#steps) if (s.capture !== undefined) monitor.stopCapture(s.capture);
@@ -308,7 +331,12 @@ export class JourneyOutcomeChecks {
         throw new Error("final-network capture observation failed");
       }
     }
-    // The captures stay live through the waits above (#486): a pending request's response lands in them.
+    // RPC status may only be available after the body trailer is read. Keep the final capture
+    // live for matching responses, but close it before assertions can issue their own traffic.
+    const statusChecks = this.#end.filter((check) => check.kind === "responseStatus");
+    if (statusChecks.length > 0 && result.outcome !== "quarantined" && result.outcome !== "heal-exhausted") {
+      await this.#awaitFinalResponses(capture, statusChecks);
+    }
     this.#stopCaptures(monitor, capture);
     if (result.outcome === "quarantined" || result.outcome === "heal-exhausted") {
       this.#lastFailures = stepFailureSites;
@@ -324,6 +352,7 @@ export class JourneyOutcomeChecks {
           capture,
           secrets: this.#secrets,
           settleMs: SETTLE_CEILING_MS,
+          judgeNetwork: judgeFinalNetwork,
           ...(this.#httpProbe === undefined ? {} : { httpProbe: this.#httpProbe }),
           resolveRef: this.#endStateRefs(result),
         });

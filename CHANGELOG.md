@@ -5,6 +5,19 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/) (pre-1.0: a minor version bump may include
 behaviour changes).
 
+## [0.33.0] – 2026-12-08
+
+### Added
+
+- Configure regional OpenRouter endpoints with `OPENROUTER_BASE_URL` or `ai.openrouter.baseUrl`. The `ai status` command now checks whether the configured key can generate text (#893).
+
+### Fixed
+
+- Keep labelled radio cards actionable in open shadow roots (#889).
+- Attribute browser context startup, storage state and screenshot work to named timing phases (#890).
+- Submit the message composer’s owning form and recognize local replies (#891).
+- Wait for matching gRPC-Web responses before evaluating final Journey status checks (#892).
+
 ## [0.32.1] – 2026-11-19
 
 ### Added

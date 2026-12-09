@@ -6,7 +6,7 @@ import { coverageStateFingerprint, snapshot, type TranscriptEntry } from "@jevit
 import type { StepObserver } from "@jevitate/interpreter";
 import type { BrowserPort } from "@jevitate/playwright";
 import { captureStepScreenshot, maskingPort, SecretPixelMask } from "./demo-capture.js";
-import { clock } from "@jevitate/domain";
+import { clock, timePhase } from "@jevitate/domain";
 
 /**
  * #251 — `--screenshots [dir]` / `--screenshots steps`: a screenshot capture mode for any run
@@ -165,7 +165,7 @@ export class RunScreenshots {
 
   /** Captures the page after `step` (queued: captures never overlap). Never throws. */
   capture(page: Page, at: { readonly step: number; readonly url?: string; readonly what: string }): Promise<void> {
-    const run = async (): Promise<void> => {
+    const run = (): Promise<void> => timePhase("screenshotCapture", async () => {
       this.#maxStep = Math.max(this.#maxStep, at.step);
       try {
         if (page.isClosed()) throw new Error("the page is closed");
@@ -185,7 +185,7 @@ export class RunScreenshots {
       } catch (err) {
         this.#skipped.push({ step: at.step, reason: this.#redact(oneLine(err instanceof Error ? err.message : String(err))).slice(0, 300) });
       }
-    };
+    });
     const next = this.#queue.then(run, run);
     this.#queue = next;
     return next;
@@ -213,16 +213,18 @@ export class RunScreenshots {
   /** Every capture done; writes `index.md`; the result fields. */
   async finish(): Promise<ScreenshotsResult> {
     await this.#queue;
-    await this.#prepare();
-    const index = join(this.#opts.dir, "index.md");
-    const md = this.contactSheet();
-    assertNoSecretInPayload(md, this.#known(), "screenshot index"); // the last line: never at rest
-    await writeFile(index, md, "utf8");
-    return {
-      screenshotPaths: this.#entries.map((e) => e.path),
-      screenshotIndex: index,
-      ...(this.#skipped.length === 0 ? {} : { screenshotsSkipped: [...this.#skipped] }),
-    };
+    return timePhase("screenshotCapture", async () => {
+      await this.#prepare();
+      const index = join(this.#opts.dir, "index.md");
+      const md = this.contactSheet();
+      assertNoSecretInPayload(md, this.#known(), "screenshot index"); // the last line: never at rest
+      await writeFile(index, md, "utf8");
+      return {
+        screenshotPaths: this.#entries.map((e) => e.path),
+        screenshotIndex: index,
+        ...(this.#skipped.length === 0 ? {} : { screenshotsSkipped: [...this.#skipped] }),
+      };
+    });
   }
 
   /** The Markdown contact sheet (images linked relative to the index). */

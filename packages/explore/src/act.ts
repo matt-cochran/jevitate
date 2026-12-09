@@ -448,29 +448,53 @@ function treeDistance(a: Element, b: Element): number {
 /** Composer and Send control further apart than this in the DOM tree are not one composer. */
 const MAX_SUBMIT_DISTANCE = 12;
 
-/**
- * The composer's own submit control: among the snapshot's Send/Submit-named controls, the one
- * nearest the field in the DOM (within `MAX_SUBMIT_DISTANCE`). Enabled-ness is checked live, AFTER
- * typing — a Send button is commonly disabled until the composer has text.
- */
-async function submitControlFor(actor: Actor, field: Control, pool: readonly Control[]): Promise<Control | null> {
+/** BROWSER CODE — true for a native submitter associated with the resolved form. */
+function isAssociatedSubmitter(node: Element, owner: Element): boolean {
+  return (node instanceof HTMLButtonElement && node.type === "submit" && node.form === owner)
+    || (node instanceof HTMLInputElement && ["submit", "image"].includes(node.type) && node.form === owner);
+}
+
+/** BROWSER CODE — actual form ownership, including a field associated through form=. */
+function composerForm(node: Element): HTMLFormElement | null {
+  if (node instanceof HTMLInputElement || node instanceof HTMLTextAreaElement) return node.form;
+  return node.closest("form");
+}
+
+type SubmitChoice = { control: Control | null; allowEnter: boolean };
+
+/** Prefer the owner form's submitter; use the proximity heuristic only for form-less composers. */
+async function submitControlFor(actor: Actor, field: Control, pool: readonly Control[]): Promise<SubmitChoice> {
   const page = actor.ability(BrowseTheWebToken).session.page;
   const fieldHandle = await descriptorToLocator(page, field.descriptor).elementHandle({ timeout: 1_000 }).catch(() => null);
-  if (fieldHandle === null) return null;
-  let best: { control: Control; distance: number } | null = null;
+  if (fieldHandle === null) throw new Error("composer no longer resolves");
+  const ownerHandle = await fieldHandle.evaluateHandle(composerForm);
   try {
+    const owner = ownerHandle.asElement();
+    let best: { control: Control; distance: number; enabled: boolean } | null = null;
     for (const c of pool) {
-      if (c.index === field.index || !isSubmitControl(c)) continue;
+      if (c.index === field.index || (owner === null ? !isSubmitControl(c) : c.tag !== "button" && c.tag !== "input")) continue;
       const loc = descriptorToLocator(page, c.descriptor);
       if ((await loc.count().catch(() => 0)) !== 1) continue;
-      const distance = await loc.evaluate(treeDistance, fieldHandle).catch(() => Number.MAX_SAFE_INTEGER);
+      const distance = owner !== null
+        ? ((await loc.evaluate(isAssociatedSubmitter, owner).catch(() => false)) ? 0 : Number.MAX_SAFE_INTEGER)
+        : await loc.evaluate(treeDistance, fieldHandle).catch(() => Number.MAX_SAFE_INTEGER);
       if (distance > MAX_SUBMIT_DISTANCE) continue;
-      if (best === null || distance < best.distance) best = { control: c, distance };
+      const enabled = owner !== null && await loc.isEnabled().catch(() => false);
+      if (best === null || (enabled && !best.enabled) || (enabled === best.enabled && distance < best.distance)) {
+        best = { control: c, distance, enabled };
+      }
     }
+    // Enter must not implicitly activate a native submitter omitted from the snapshot or refused by the gate.
+    const allowEnter = owner === null || !(await owner.evaluate((form) => {
+      const root = form.getRootNode() as Document | ShadowRoot;
+      return Array.from(root.querySelectorAll("button,input")).some((el) =>
+        (el instanceof HTMLButtonElement && el.type === "submit" && el.form === form) ||
+        (el instanceof HTMLInputElement && (el.type === "submit" || el.type === "image") && el.form === form));
+    }));
+    return { control: best?.control ?? null, allowEnter };
   } finally {
-    await fieldHandle.dispose().catch(() => undefined);
+    await Promise.all([ownerHandle.dispose(), fieldHandle.dispose()]).catch(() => undefined);
   }
-  return best?.control ?? null;
 }
 
 export async function act(actor: Actor, args: ActArgs): Promise<ActResult> {
@@ -519,12 +543,17 @@ export async function act(actor: Actor, args: ActArgs): Promise<ActResult> {
         await Enter.theText(text).into(targetFor(field.descriptor)).performAs(actor);
         // Prefer the composer's own Send control (Enter in a textarea usually inserts a newline);
         // with none, Enter submits a single-line field or its form.
-        const submit = await submitControlFor(actor, field, pool);
-        if (submit !== null && (await gate(actor, submit)) === null) {
-          await Click.on(targetFor(submit.descriptor), { timeout: clickTimeoutMs() }).performAs(actor);
-          via = { kind: "click", control: submit };
-          return;
+        const { control: submit, allowEnter } = await submitControlFor(actor, field, pool);
+        if (submit !== null) {
+          const refusal = await gate(actor, submit);
+          if (refusal === null) {
+            await Click.on(targetFor(submit.descriptor), { timeout: clickTimeoutMs() }).performAs(actor);
+            via = { kind: "click", control: submit };
+            return;
+          }
+          if (!allowEnter) throw new Error(`composer submitter refused: ${refusal}`);
         }
+        if (!allowEnter) throw new Error("composer submitter was not actionable in the snapshot");
         await descriptorToLocator(page, field.descriptor).press("Enter");
       });
       return r.ok ? { ...r, submittedVia: via } : r;

@@ -1,5 +1,6 @@
 import { failureClass, openRouterProviderSettings, type OpenRouterCall, type UsageSink } from "@jevitate/ai-core";
 import { clock } from "@jevitate/domain";
+import { resolveOpenRouterGatewayBaseUrl } from "./openrouter-config.js";
 
 /** The slice of the AI SDK's `generateText` result/error this seam reads for usage accounting. */
 interface TokenUsage {
@@ -45,9 +46,9 @@ export type GenerateTextFn = (args: {
  * tokens. The parsed object is read from the result's `output` field (`generateObject` is
  * deprecated in AI SDK 7).
  */
-export function openRouterCallWith(generateText: GenerateTextFn, createOpenRouter: (s: { apiKey: string }) => (model: string) => unknown, usage?: UsageSink): OpenRouterCall {
+export function openRouterCallWith(generateText: GenerateTextFn, createOpenRouter: (s: { apiKey: string; baseURL: string }) => (model: string) => unknown, usage?: UsageSink, baseUrl?: string): OpenRouterCall {
   return async ({ model, schema, body, authHeader, temperature, task }) => {
-    const openrouter = createOpenRouter(openRouterProviderSettings(authHeader));
+    const openrouter = createOpenRouter(openRouterProviderSettings(authHeader, baseUrl));
     const start = clock.now();
     const label = { model, ...(task === undefined ? {} : { task }) };
     let out: Awaited<ReturnType<GenerateTextFn>>;
@@ -76,8 +77,9 @@ export function openRouterCallWith(generateText: GenerateTextFn, createOpenRoute
   };
 }
 
-/** Real OpenRouter seam (lazy import) — the key reaches the provider only as `apiKey`. */
-export async function realOpenRouterCall(usage?: UsageSink): Promise<OpenRouterCall> {
+/** Real OpenRouter seam (lazy import) — the key reaches the provider only as `apiKey`; the host is the resolved `OPENROUTER_BASE_URL` / `ai.openrouter.baseUrl` (#893). */
+export async function realOpenRouterCall(usage?: UsageSink, env: Readonly<Record<string, string | undefined>> = process.env): Promise<OpenRouterCall> {
+  const baseUrl = resolveOpenRouterGatewayBaseUrl(env); // #893: fail closed before any call
   const { generateText, Output } = await import("ai");
   const { createOpenRouter } = await import("@openrouter/ai-sdk-provider");
   const generateTextWithOutput: GenerateTextFn = async ({ schema, ...settings }) =>
@@ -89,5 +91,6 @@ export async function realOpenRouterCall(usage?: UsageSink): Promise<OpenRouterC
       return (model: string) => provider(model);
     },
     usage,
+    baseUrl,
   );
 }

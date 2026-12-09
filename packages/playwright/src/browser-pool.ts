@@ -1,6 +1,6 @@
 import { availableParallelism } from "node:os";
 import type { CpuMetric, MemMetric, ResourceSample, ResourceSignals } from "./resource-signals.js";
-import { clock } from "@jevitate/domain";
+import { clock, timePhase } from "@jevitate/domain";
 
 /**
  * One browser process, many isolated contexts — with admission control.
@@ -282,14 +282,15 @@ export class BrowserPool<C extends PooledContext, O> {
       }
       entry.leases.add(state);
       const browser = await entry.browser;
-      state.context = await withOpenDeadline(
+      // Playwright reads and applies the supplied storage-state file inside newContext.
+      state.context = await timePhase("contextStart", () => withOpenDeadline(
         browser.newContext(options),
         this.#openTimeoutMs,
         `opening a browser context (${launchKey}) did not finish within ${this.#openTimeoutMs}ms: the browser is not answering`,
         (late) => {
           late.close().catch(() => undefined);
         },
-      );
+      ));
     } catch (err) {
       if (entry !== undefined) this.#detach(launchKey, entry, state);
       this.#freeSlot();

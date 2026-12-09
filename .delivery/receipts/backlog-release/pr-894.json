@@ -1,0 +1,9 @@
+{
+  "pull_request": 894,
+  "original_head": "756b43af1ed8f4463ad26a2309be9b5a44f29531",
+  "ci_run": "https://github.com/matt-cochran/jevitate/actions/runs/48125588740",
+  "finding": "Runtime and declaration export snapshots failed against the original patch.",
+  "resolution": "Preserve existing exports and add only OpenRouterBaseUrlError, resolveOpenRouterBaseUrl and verifyGenerationKey. Do not echo invalid URL configuration in refusal messages.",
+  "focused": {"files": 5, "tests_passed": 54},
+  "integration_required": ["full API snapshot comparisons on matching built entries", "protected-branch review"]
+}

@@ -1,3 +1,4 @@
+import { descriptorToLocator } from "@jevitate/recorder";
 import { describe, it, expect } from "vitest";
 import { snapshot, targetCandidates } from "./index.js";
 import { withSession, LOGIN_FIXTURE_HTML, INBOX_FIXTURE_HTML, useSkippingTime } from "./testkit.js";
@@ -35,6 +36,32 @@ describe("snapshot — perceive: indexed controls + durable descriptors + freshn
     },
     120_000,
   );
+
+  it("resolves and clicks an unselected radio card in its own shadow tree", async () => {
+    await withSession("explore-snapshot-shadow-radio-", async (session) => {
+      await session.page.setContent(`
+        <span id="report">Wrong document label</span>
+        <div id="widget"></div>
+        <script>
+          const root = document.getElementById("widget").attachShadow({ mode: "open" });
+          root.innerHTML = '<div role="radiogroup"><span id="report">Report</span><span id="problem">a problem</span>' +
+            '<button role="radio" aria-checked="true" tabindex="0">Get help</button>' +
+            '<button role="radio" aria-labelledby="report problem" aria-checked="false" tabindex="-1"></button>' +
+            '<button role="radio" hidden>Hidden choice</button></div>';
+          root.querySelector('[tabindex="-1"]').onclick = (event) => {
+            root.querySelector('[aria-checked="true"]').setAttribute("aria-checked", "false");
+            event.target.setAttribute("aria-checked", "true");
+          };
+        </script>`);
+      const snap = await snapshot(session.page, { listOptionCap: 1, mentioned: (name) => name === "Report a problem" });
+      const radio = snap.controls.find((control) => control.name === "Report a problem");
+      expect(radio).toMatchObject({ role: "radio" });
+      expect(snap.controls.map((control) => control.name)).not.toContain("Hidden choice");
+      const target = descriptorToLocator(session.page, radio!.descriptor);
+      await target.click();
+      expect(await target.getAttribute("aria-checked")).toBe("true");
+    });
+  });
 
   it(
     "the freshness signature is stable within a state and changes on navigation",
