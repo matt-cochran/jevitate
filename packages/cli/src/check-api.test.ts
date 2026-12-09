@@ -3,6 +3,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync } from "nod
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { UsageTracker } from "@jevitate/ai-core";
+import { FakeClock, installClock, resetClock } from "@jevitate/domain";
+import { BrowserPool } from "@jevitate/playwright";
 import { FsJourneyStore } from "@jevitate/journey";
 import { BudgetMeter, affectedBy, runCheck, type CheckGateways, type CheckRunners } from "./check-api.js";
 import { parseSuite, SuiteError } from "./check-suite.js";
@@ -377,6 +379,37 @@ describe("a target's session reaches every item (#170)", () => {
       ...extraTarget,
     });
   }
+
+  it.each([false, true])("#890: an authenticated item's context startup is attributed when it fails=%s", async (fails) => {
+    const s = await authedSuite({ goals: [], fixtures: undefined, secretFields: [] });
+    const fake = new FakeClock();
+    const pool = new BrowserPool({
+      signals: { sample: async () => ({ memAvailableBytes: 4 * 1024 ** 3, source: "fixture" }) },
+    });
+    installClock(fake);
+    try {
+      const journey: CheckRunners["journey"] = async (opts) => {
+        expect(opts.storageState).toBe(join(dir, "state.json"));
+        const lease = await pool.acquire("fixture", async () => ({
+          close: async () => undefined,
+          on: () => undefined,
+          async newContext() {
+            await fake.advanceBy(40);
+            if (fails) throw new Error("context startup failed");
+            return { close: async () => undefined };
+          },
+        }), { storageState: opts.storageState });
+        await lease.release();
+        return { outcome: "ok", output: null };
+      };
+      const result = await runCheck({ suite: s, outDir: join(dir, "out"), journeysDir: dir, runners: { journey } });
+      expect(result.items[0]?.timings).toEqual({ totalMs: 40, phases: { contextStart: 40 }, unattributedMs: 0 });
+      expect(result.items[0]?.status).toBe(fails ? "error" : "ran");
+    } finally {
+      await pool.close();
+      resetClock();
+    }
+  });
 
   it("a Journey item runs with the target's storageState and fixtures; a goal also gets its secret fields", async () => {
     const s = await authedSuite();

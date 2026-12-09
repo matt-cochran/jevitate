@@ -143,7 +143,7 @@ over the env var. Over MCP the argument is `jevProvider`, and an MCP server also
 switches to the other provider on its own. An unknown value is refused too.
 
 - `typesafe`: TypeSafe's API (`https://api.typesafe.ai/v1/systemone`), model `jev-latest`.
-- `openrouter`: OpenRouter's System One route (`https://openrouter.ai/api/v1/systemone`), model
+- `openrouter`: OpenRouter's System One route (`<OpenRouter base URL>/systemone`, by default `https://openrouter.ai/api/v1/systemone`), model
   `~typesafe/jev-latest`, the alias for the newest Jev release.
 
 Both routes send the same request and validate answers the same way. A malformed answer fails
@@ -168,11 +168,23 @@ closed on either route. Usage records the versioned model that answered (for exa
   verdicts only, never a value). An env var that overrides a stored key is reported.
 - **Verification:** each key is checked with its provider by one authenticated, non-billable
   request (OpenRouter `GET /api/v1/key`, TypeSafe `GET /v1/models`). The verdict is `valid`,
-  `invalid` (HTTP 401/403), `unreachable` (network error, timeout, 429, 5xx), `missing` or, with
+  `invalid` (HTTP 401/403), `unusable` (`ai status` only, see below), `unreachable` (network error, timeout, 429, 5xx), `missing` or, with
   `--no-verify`, not checked. A key that looks like another provider's (an OpenRouter `sk-or-…`
   key in the TypeSafe slot) is flagged. `ai status` exits 2 when a key is invalid or could not
   be checked. `ai setup` checks a key **before** storing it: a rejected key, or one that could not
   be checked, is not stored. `ai setup` also fails when a key already present is invalid.
+- **Generation check (`ai status`):** the auth request above never exercises generation, so
+  `ai status` also sends one minimal generation request (`max_tokens: 1`, a few tokens of cost)
+  for the generation key once it authenticates. A key the provider refuses to generate with
+  (HTTP 401/402/403, for example a workspace restricted to a regional host) is `unusable`: the
+  verdict carries `httpStatus` and the provider's `reason`, the line says `NOT ready`, and the
+  command exits 2. A network error, timeout, 429 or 5xx is `unreachable`, never a verdict on the key.
+- **Regional OpenRouter host:** every OpenRouter call (generation, Jev through OpenRouter and the
+  key checks) goes to one base URL, default `https://openrouter.ai/api/v1`. For a key restricted
+  to a regional host, set `OPENROUTER_BASE_URL=https://us.openrouter.ai/api/v1` or
+  `{ "ai": { "openrouter": { "baseUrl": "https://us.openrouter.ai/api/v1" } } }` in
+  `~/.jevitate/config.json`. The env var wins over the file. The value must be a plain `https`
+  URL (no credentials, query or fragment); anything else is refused, never replaced by the default.
 - **Runs check their keys at startup:** a run that uses the live AI (`explore --real`, `check`,
   `journey run/annotate/demo --real`, `demo`, `ux`, `mission run`…) makes the same check once per
   process before it opens a browser. A key the provider rejects ends the run at once with

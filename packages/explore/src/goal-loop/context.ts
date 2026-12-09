@@ -231,7 +231,7 @@ export interface RunContext {
   /** The last message sent got no reply yet (a slow LLM turn): `wait`s are patience, bounded. */
   awaitingReply: boolean;
   /** The page text before the last message, and the message — to keep listening for its reply. */
-  lastTurn: { baseline: string; sent: string; sentAt: number; background: ReadonlySet<string> } | null;
+  lastTurn: { baseline: string; sent: string; sentAt: number; background: ReadonlySet<string>; readReplyText?: () => Promise<string> } | null;
   /**
    * #241 × #283: endpoints the run's own conversation turns wrote to (the chat's POST). Never the
    * page's background polling: the next turn's write to the same endpoint is that turn's own work.

@@ -21,6 +21,7 @@ import type { JevLayer } from "@jevitate/journey";
 import { GatewaySelectionError, keyPreflightOpts, type CliDeps } from "./cli-shared.js";
 import { loadLocalCredentials } from "./credentials-file.js";
 import { preflightRunKeys } from "./run-key-preflight.js";
+import { resolveOpenRouterGatewayBaseUrl } from "./openrouter-config.js";
 import { resolveUsagePricing } from "./usage-config.js";
 
 /**
@@ -185,6 +186,6 @@ export async function buildJevSetup(deps: CliDeps, opts: { readonly real?: boole
     throw err;
   }
   await preflightRunKeys(["judgment"], store, { ...keyPreflightOpts(deps), ...(provider === undefined ? {} : { jevProvider: provider }) });
-  const judge = new RetryingJudgmentPort(new JevJudgmentGateway(store, await realJevClientCall(undefined, usage), provider));
+  const judge = new RetryingJudgmentPort(new JevJudgmentGateway(store, await realJevClientCall(undefined, usage, resolveOpenRouterGatewayBaseUrl(env)), provider));
   return { advisor: new CachedJevAdvisor(judge, opts.cacheDir, usage) };
 }
