@@ -75,7 +75,7 @@
   WriteShape: type-alias
   WriteShapeSchema: variable
 
-# @jevitate/ai-core (182 exports)
+# @jevitate/ai-core (185 exports)
   aggregateOf: function
   AI_CORE: variable
   ALL_CREDENTIAL_KEYS: variable
@@ -184,6 +184,7 @@
   openModelSecretScope: function
   OPENROUTER_JEV_BASE_URL: variable
   OPENROUTER_JEV_MODEL: variable
+  OpenRouterBaseUrlError: class
   OpenRouterCall: interface
   OpenRouterConfig: interface
   OpenRouterGenerationGateway: class
@@ -202,6 +203,7 @@
   registerDeclaredSecrets: function
   requireKeys: function
   resolveJevRoute: function
+  resolveOpenRouterBaseUrl: function
   RetryDeps: interface
   RetryExhaustedError: class
   RetryingGenerationPort: class
@@ -255,6 +257,7 @@
   UxSpecificsItem: variable
   UxSpecificsOutput: variable
   VerifyFetch: type-alias
+  verifyGenerationKey: function
   verifyKey: function
   withModelSecrets: function
   withPreflight: function

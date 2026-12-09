@@ -27,12 +27,39 @@ const HTML = `<!doctype html><html><body>
 </script>
 </body></html>`;
 
+const LOCAL_COMPOSER = `<!doctype html><html><body>
+<p id="counter">Previous unrelated page status</p>
+<section aria-label="Help">
+  <div role="log"><p>Old assistant reply: What would you like to report?</p></div>
+  <form id="composer"><textarea aria-label="Message"></textarea></form>
+  <button form="composer" type="submit">Add</button>
+  <button id="close" type="button">Send and close</button>
+</section>
+<script>
+  const log = document.querySelector('[role="log"]');
+  const field = document.querySelector('textarea');
+  document.querySelector('#composer').onsubmit = (event) => {
+    event.preventDefault();
+    const row = document.createElement('p');
+    row.textContent = field.value;
+    log.append(row);
+    document.querySelector('#counter').textContent = 'Unrelated status updated after submit';
+    if (location.pathname === '/local-reply') {
+      const reply = document.createElement('p');
+      reply.textContent = 'Added. Send this to the team before you go?';
+      log.append(reply);
+    }
+  };
+  document.querySelector('#close').onclick = () => document.body.setAttribute('data-closed', 'yes');
+</script>
+</body></html>`;
+
 let server: Server;
 let origin: string;
 beforeAll(async () => {
   server = createServer((req, res) => {
     if (req.url?.startsWith("/api/balance")) return void res.writeHead(200, { "content-type": "application/json" }).end("{\"credits\":0}");
-    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(HTML);
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(req.url?.startsWith("/local-") ? LOCAL_COMPOSER : HTML);
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -41,30 +68,36 @@ afterAll(async () => {
   await new Promise<void>((resolve) => server.close(() => resolve()));
 });
 
-async function run(): Promise<{ result: GoalBasedResult; judge: PreferenceJudge; ms: number }> {
+async function run(path = "/workspace", name = "Start a new inquiry"): Promise<{
+  result: GoalBasedResult;
+  judge: PreferenceJudge;
+  ms: number;
+  closed: string | null;
+}> {
   // Sends once, then only waits — the model in the report.
-  const judge = new PreferenceJudge((n) => (n === 0 ? [{ op: "send", name: "Start a new inquiry" }] : [{ op: "wait" }]));
+  const judge = new PreferenceJudge((n) => (n === 0 ? [{ op: "send", name }] : [{ op: "wait" }]));
   const t0 = Date.now();
-  const result = await withSession(
+  const { result, closed } = await withSession(
     "failed-send-",
     async (session) => {
       const actor = CastActor.named("owner").whoCan(new BrowseTheWeb(session, [origin]));
-      return runGoalBasedMission({
+      const result = await runGoalBasedMission({
         actor,
         judge,
         gen: new FakeGenerationGateway(),
         goal: "Apply for the startup program plan for your workspace and submit the application.",
         allowlist: [origin],
-        startUrl: `${origin}/workspace`,
+        startUrl: `${origin}${path}`,
         waitOpMs: 500,
         replyWaitMs: 6_000,
         replyCeilingMs: 6_000,
         bounds: { maxDecisions: 30 },
       });
+      return { result, closed: await session.page.locator("body").getAttribute("data-closed") };
     },
     origin,
   );
-  return { result, judge, ms: Date.now() - t0 };
+  return { result, judge, closed, ms: Date.now() - t0 };
 }
 
 describe("#241 — a send that started nothing is a failed send, not a pending reply", () => {
@@ -88,4 +121,22 @@ describe("#241 — a send that started nothing is a failed send, not a pending r
     },
     180_000,
   );
+});
+
+describe("#891 — local composer submission", () => {
+  it("uses the associated Add submitter and recognizes a local reply without a request", async () => {
+    const { result, judge, closed } = await run("/local-reply", "Message");
+    const send = result.transcript.find((entry) => entry.op === "send");
+    expect(send?.actOk).toBe(true);
+    expect(judge.states.some((state) => state.history.some((line) => line.includes('via "Add" → reply:') && line.includes("Added.")))).toBe(true);
+    expect(closed).toBeNull();
+  }, 120_000);
+
+  it("recognizes a local echo as sent without treating unrelated status as a reply", async () => {
+    const { result, closed } = await run("/local-no-reply", "Message");
+    const send = result.transcript.find((entry) => entry.op === "send");
+    expect(send?.actOk).toBe(true);
+    expect(send?.reply).toMatchObject({ received: false, text: "" });
+    expect(closed).toBeNull();
+  }, 120_000);
 });

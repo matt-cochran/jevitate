@@ -4,6 +4,7 @@ import { loadLocalCredentials } from "./credentials-file.js";
 import { ok, fail } from "./envelope.js";
 import { initProjectDir, type ProjectInitReport } from "./project-dir.js";
 import { KeyCheckError, credentialInputs, enteredKeyCheck, realSecureIO } from "./ai-cli.js";
+import { resolveOpenRouterGatewayBaseUrl } from "./openrouter-config.js";
 import { keySources, realVerifyFetch, shadowWarnings, verifyFeatureKeys } from "./key-report.js";
 import { collectAllMissingKeys, type KeyCollectionReport } from "./init-keys.js";
 import { formatInitKeysHuman } from "./cli-output.js";
@@ -104,7 +105,8 @@ export function registerInitCommands(program: Command, deps: CliDeps): void {
           }
           const fetchFn = deps.ai?.verifyFetch ?? realVerifyFetch;
           // #291: each entered key is checked with its provider BEFORE it is stored.
-          const gate = enteredKeyCheck(fetchFn);
+          const openRouterBaseUrl = resolveOpenRouterGatewayBaseUrl(deps.ai?.env ?? process.env);
+          const gate = enteredKeyCheck(fetchFn, openRouterBaseUrl);
           // #429: JEVITATE_JEV_PROVIDER pins which key judgment needs (an unknown value fails init).
           const jevProvider = jevProviderOverride(deps.ai?.env ?? process.env);
           const keys = await collectAllMissingKeys(store, io, {
@@ -122,7 +124,7 @@ export function registerInitCommands(program: Command, deps: CliDeps): void {
             const sources = keySources(feature, env, verify ? nowLocal : { ...localConfig, ...Object.fromEntries(r.collected.map((k) => [k, "set"])) }, jevProvider);
             const warnings = shadowWarnings(r.collected, sources);
             r.sources = sources;
-            if (verify) r.verification = await verifyFeatureKeys(feature, nowStore, fetchFn, gate.verdicts, jevProvider);
+            if (verify) r.verification = await verifyFeatureKeys(feature, nowStore, fetchFn, gate.verdicts, jevProvider, { openRouterBaseUrl });
             if (warnings.length > 0) r.warnings = warnings;
           }
           data.keys = keys;

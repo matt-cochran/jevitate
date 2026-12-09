@@ -107,6 +107,42 @@ describe("ai status — names, sources and live verification (#268, #291)", () =
     expectNoValue(h.out + h.err);
   });
 
+  it("#893: a key the auth check accepts but generation refuses (region-restricted workspace) is UNUSABLE with the provider's message, exit 2", async () => {
+    const calls: Array<{ url: string; method: string }> = [];
+    const fetch: VerifyFetch = async (url, init) => {
+      calls.push({ url, method: init.method });
+      if (init.method === "GET") return { status: 200 };
+      return { status: 403, bodyText: JSON.stringify({ error: { message: "Workspace restricted to us.openrouter.ai" } }) };
+    };
+    const r = run({ env: { OPENROUTER_API_KEY: OR_KEY, OPENROUTER_BASE_URL: "https://us.openrouter.ai/api/v1" }, localConfig: {}, verifyFetch: fetch });
+    const { out, err } = await r.parse(["ai", "status", "--json"]);
+    const json = JSON.parse(out);
+    expect(json.data.generation.verification).toEqual([
+      { key: "OPENROUTER_API_KEY", provider: "OpenRouter", status: "unusable", httpStatus: 403, reason: "Workspace restricted to us.openrouter.ai" },
+    ]);
+    expect(process.exitCode).toBe(2);
+    expect(calls.slice(0, 2)).toEqual([
+      { url: "https://us.openrouter.ai/api/v1/key", method: "GET" },
+      { url: "https://us.openrouter.ai/api/v1/chat/completions", method: "POST" },
+    ]);
+    expectNoValue(out + err);
+
+    const human = run({ env: { OPENROUTER_API_KEY: OR_KEY }, localConfig: {}, verifyFetch: fetch });
+    const h = await human.parse(["ai", "status"]);
+    expect(h.out).toContain("generation: NOT ready");
+    expect(h.out).toContain("UNUSABLE for generation (HTTP 403: Workspace restricted to us.openrouter.ai)");
+    expect(h.out).toContain("OPENROUTER_BASE_URL");
+    expectNoValue(h.out + h.err);
+  });
+
+  it("#893: a malformed OPENROUTER_BASE_URL is refused (exit 2), never defaulted", async () => {
+    const { fetch, calls } = stubFetch({});
+    const r = run({ env: { OPENROUTER_API_KEY: OR_KEY, OPENROUTER_BASE_URL: "not a url" }, localConfig: {}, verifyFetch: fetch });
+    const { out, err } = await r.parse(["ai", "status", "--json"]);
+    expect(out + err).toContain("OPENROUTER_BASE_URL");
+    expect(calls).toHaveLength(0);
+  });
+
   it("an unreachable provider is reported as such (exit 2, never valid); --no-verify makes no request (offline / CI)", async () => {
     const down = stubFetch({ [OR_KEY]: new Error(`getaddrinfo ENOTFOUND openrouter.ai (key ${OR_KEY})`), [TS_KEY]: 503 });
     const r = run({ env: { OPENROUTER_API_KEY: OR_KEY, TYPESAFE_API_KEY: TS_KEY }, verifyFetch: down.fetch });

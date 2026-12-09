@@ -48,6 +48,7 @@ import { resolveLayout } from "./project-layout.js";
 import { type QueuedMissionExecutor } from "./mission-queue-runner.js";
 import { resolveUsagePricing } from "./usage-config.js";
 import { realOpenRouterCall } from "./openrouter-call.js";
+import { resolveOpenRouterGatewayBaseUrl } from "./openrouter-config.js";
 import { type StartUiServerDeps, type UiServerHandle } from "./ui-api.js";
 import { type AiCliDeps } from "./ai-cli.js";
 import { emitJsonOrRefusal } from "./cli-refusal.js";
@@ -781,9 +782,9 @@ export async function buildExploreGateways(
       store,
       catalog: DEFAULT_EXPLORE_CATALOG,
       constraints: DEFAULT_EXPLORE_CONSTRAINTS,
-      call: await realOpenRouterCall(usage),
+      call: await realOpenRouterCall(usage, deps.explore?.env ?? process.env),
     });
-    const judge = new JevJudgmentGateway(store, await realJevClientCall(undefined, usage), jevProvider);
+    const judge = new JevJudgmentGateway(store, await realJevClientCall(undefined, usage, resolveOpenRouterGatewayBaseUrl(deps.explore?.env ?? process.env)), jevProvider);
     // Transient model/network failures are retried with exponential backoff + jitter (≈16s), then
     // fail typed; validation/auth errors fail at once (owner ruling 4).
     return { judge: new RetryingJudgmentPort(judge), gen: new RetryingGenerationPort(gen), usage };
@@ -819,7 +820,7 @@ export async function buildGenerationGateway(
       store,
       catalog: DEFAULT_EXPLORE_CATALOG,
       constraints: DEFAULT_EXPLORE_CONSTRAINTS,
-      call: await realOpenRouterCall(usage),
+      call: await realOpenRouterCall(usage, deps.explore?.env ?? process.env),
     });
     return { gen: new RetryingGenerationPort(gen), usage };
   }

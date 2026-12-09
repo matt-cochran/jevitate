@@ -9,6 +9,7 @@ import {
   jevRouteModel,
   looksLikeOtherKey,
   resolveJevRoute,
+  verifyGenerationKey,
   verifyKey,
   type CredentialKey,
   type CredentialStore,
@@ -101,10 +102,15 @@ export function keySources(
 
 /** The default verifier: one HTTPS GET with the key in the Authorization header. */
 export const realVerifyFetch: VerifyFetch = async (url, init) => {
-  const res = await fetch(url, { method: init.method, headers: init.headers, signal: init.signal });
-  // The body is never read (it may describe the key); only the status decides.
-  await res.body?.cancel().catch(() => undefined);
-  return { status: res.status };
+  const res = await fetch(url, { method: init.method, headers: init.headers, signal: init.signal, ...(init.body === undefined ? {} : { body: init.body }) });
+  // The body is not read (it may describe the key) unless the caller asks for the provider's refusal
+  // text (#893's generation probe): then at most 2 KB of it, which the verifier scrubs of the key.
+  if (init.readBody !== true) {
+    await res.body?.cancel().catch(() => undefined);
+    return { status: res.status };
+  }
+  const bodyText = (await res.text().catch(() => "")).slice(0, 2048);
+  return { status: res.status, bodyText };
 };
 
 /** Verifies every required key of `feature` (the effective value: env wins). `known` skips a re-check. */
@@ -114,18 +120,25 @@ export async function verifyFeatureKeys(
   fetchFn: VerifyFetch,
   known: ReadonlyMap<CredentialKey, KeyVerdict> = new Map(),
   jevProvider?: JevProvider,
+  /** #893: the resolved OpenRouter host, and whether to also run the minimal generation request (`ai status`). */
+  opts: { readonly openRouterBaseUrl?: string; readonly probeGeneration?: boolean } = {},
 ): Promise<KeyVerificationReport[]> {
   const out: KeyVerificationReport[] = [];
   for (const key of featureKeys(feature, store, jevProvider)) {
     const value = store.read(key);
-    const verdict: KeyVerdict = value === undefined ? { status: "missing" } : (known.get(key) ?? (await verifyKey(key, value, fetchFn)));
+    let verdict: KeyVerdict = value === undefined ? { status: "missing" } : (known.get(key) ?? (await verifyKey(key, value, fetchFn, undefined, opts.openRouterBaseUrl)));
+    // #893: the auth check never exercises generation, so a key valid there can still be refused (region-restricted workspace).
+    if (value !== undefined && verdict.status === "valid" && opts.probeGeneration === true && feature === "generation" && key === "OPENROUTER_API_KEY") {
+      verdict = await verifyGenerationKey(value, fetchFn, opts.openRouterBaseUrl);
+    }
     const other = value === undefined || verdict.status === "valid" ? null : looksLikeOtherKey(key, value);
     out.push({
       key,
       provider: KEY_PROVIDERS[key],
       status: verdict.status,
       ...(verdict.status === "invalid" ? { httpStatus: verdict.httpStatus } : {}),
-      ...(verdict.status === "unreachable" ? { reason: verdict.reason } : {}),
+      ...(verdict.status === "unusable" ? { httpStatus: verdict.httpStatus } : {}),
+      ...(verdict.status === "unreachable" || verdict.status === "unusable" ? { reason: verdict.reason } : {}),
       ...(other === null ? {} : { looksLike: other }),
     });
   }
@@ -134,6 +147,7 @@ export async function verifyFeatureKeys(
 
 function verdictOf(v: KeyVerificationReport): KeyVerdict {
   if (v.status === "invalid") return { status: "invalid", httpStatus: v.httpStatus ?? 0 };
+  if (v.status === "unusable") return { status: "unusable", httpStatus: v.httpStatus ?? 0, reason: v.reason ?? "unknown" };
   if (v.status === "unreachable") return { status: "unreachable", reason: v.reason ?? "unknown" };
   return { status: v.status };
 }
@@ -178,8 +192,14 @@ export function featureKeysBody(
     return `${describeSource(s)}${v === undefined ? "" : `: ${describeVerification(v)}`}`;
   });
   const bad = verification?.filter((v) => v.status === "invalid") ?? [];
-  const hint = bad.length > 0 ? ` — replace it: \`jevitate ai setup ${feature} --replace\`` : "";
-  const state = bad.length > 0 ? "NOT ready" : verification?.some((v) => v.status === "unreachable") ? "configured (unverified)" : "ready";
+  const unusable = verification?.filter((v) => v.status === "unusable") ?? [];
+  const hint =
+    bad.length > 0
+      ? ` — replace it: \`jevitate ai setup ${feature} --replace\``
+      : unusable.length > 0
+        ? " — the key authenticates but cannot generate: a workspace restricted to a regional host needs OPENROUTER_BASE_URL (or ai.openrouter.baseUrl in ~/.jevitate/config.json), e.g. https://us.openrouter.ai/api/v1"
+        : "";
+  const state = bad.length + unusable.length > 0 ? "NOT ready" : verification?.some((v) => v.status === "unreachable") ? "configured (unverified)" : "ready";
   const via = route === undefined || route === null ? "" : ` ${describeJevRoute(route)}`;
   return `${state}${via} — ${parts.join("; ")}${hint}`;
 }
@@ -194,10 +214,11 @@ export function describeFeatureKeys(
   return `${feature}: ${featureKeysBody(feature, sources, verification, route)}`;
 }
 
-/** Any verification that is not a pass (invalid or unreachable). */
-export function verificationProblems(verification: readonly KeyVerificationReport[]): { invalid: KeyVerificationReport[]; unreachable: KeyVerificationReport[] } {
+/** Any verification that is not a pass (invalid, unusable or unreachable). */
+export function verificationProblems(verification: readonly KeyVerificationReport[]): { invalid: KeyVerificationReport[]; unusable: KeyVerificationReport[]; unreachable: KeyVerificationReport[] } {
   return {
     invalid: verification.filter((v) => v.status === "invalid"),
+    unusable: verification.filter((v) => v.status === "unusable"),
     unreachable: verification.filter((v) => v.status === "unreachable"),
   };
 }

@@ -69,7 +69,7 @@ export function registerServeCommands(program: Command, deps: CliDeps, buildProg
             store: aiStore,
             catalog: deps.ai?.catalog ?? DEFAULT_EXPLORE_CATALOG,
             constraints: deps.ai?.constraints ?? DEFAULT_EXPLORE_CONSTRAINTS,
-            call: await realOpenRouterCall(),
+            call: await realOpenRouterCall(undefined, deps.ai?.env ?? process.env),
           });
         // #254: the same default stores the CLI's `inbox`/`mission queue`/`mission result` read (mcpToolDeps).
         // #255: the CLI-mirroring tools run the SAME program in process, over the same journeys dir.

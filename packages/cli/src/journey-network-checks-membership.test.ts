@@ -242,3 +242,93 @@ it("the false predicate retains the existing settle-to-close microtask boundary"
   expect(await trace(true)).toBe(await trace(false));
   resetClock();
 });
+
+describe("final Journey network response deadline", () => {
+  afterEach(() => resetClock());
+
+  const statusCheck: JourneyNetworkCheck = {
+    kind: "responseStatus", method: "POST", pathGlob: "/api/save", status: { class: 4 }, count: { exact: 1 },
+  };
+
+  async function checkFinal(
+    check: JourneyNetworkCheck,
+    produce: (monitor: NonNullable<ReturnType<typeof harness.monitors.get>>) => void,
+  ) {
+    const fake = new FakeClock();
+    installClock(fake);
+    const page = {} as Page;
+    const started = clock.monotonicMs();
+    const checks = new JourneyOutcomeChecks(page, journey("final", [check]), { stepResponseTimeoutMs: 500 });
+    const pending = checks.run(actor, async () => {
+      produce(harness.monitors.get(page)!);
+      return { outcome: "ok", output: null };
+    });
+    return { pending, fake, elapsed: () => clock.monotonicMs() - started };
+  }
+
+  it("uses the completed gRPC-web trailer and ignores unrelated pending traffic", async () => {
+    const { pending, fake, elapsed } = await checkFinal(statusCheck, (monitor) => {
+      const rpc = {};
+      const sent = request("/api/save");
+      monitor.began(rpc, sent);
+      monitor.began({}, request("/api/other"));
+      clock.setTimeout(() => monitor.ended(rpc, {
+        ...sent, status: 200, durationMs: 125, rpcStatus: { protocol: "grpc-web", code: 7, name: "permission_denied" },
+      }), 125);
+    });
+    let finishedAt: number | undefined;
+    void pending.then(() => { finishedAt = elapsed(); });
+    await fake.advanceBy(500);
+    await expect(pending).resolves.toMatchObject({ outcome: "ok" });
+    expect(finishedAt).toBe(200);
+  });
+
+  it("reports duplicate matching requests rather than passing on one good response", async () => {
+    const { pending, fake } = await checkFinal(statusCheck, (monitor) => {
+      for (let i = 0; i < 2; i++) {
+        const key = {};
+        const sent = request("/api/save");
+        monitor.began(key, sent);
+        monitor.ended(key, { ...sent, status: 403 });
+      }
+    });
+    await fake.advanceBy(0);
+    await expect(pending).resolves.toMatchObject({ outcome: "quarantined", reason: expect.stringContaining("saw 2") });
+  });
+
+  it("waits only one deadline for a matching stalled response", async () => {
+    const { pending, fake, elapsed } = await checkFinal(statusCheck, (monitor) => {
+      monitor.began({}, request("/api/save"));
+    });
+    let finishedAt: number | undefined;
+    void pending.then(() => { finishedAt = elapsed(); });
+    await fake.advanceBy(500);
+    await expect(pending).resolves.toMatchObject({ outcome: "quarantined", reason: expect.stringContaining("still awaiting a response") });
+    expect(finishedAt).toBe(500);
+  });
+
+  it("counts a sent request without waiting when no response status was requested", async () => {
+    const { pending, fake } = await checkFinal({ kind: "requestMade", method: "POST", pathGlob: "/api/save" }, (monitor) => {
+      monitor.began({}, request("/api/save"));
+    });
+    await fake.advanceBy(0);
+    await expect(pending).resolves.toMatchObject({ outcome: "ok" });
+  });
+
+  it("reports a missing matching request without waiting", async () => {
+    const { pending, fake } = await checkFinal(statusCheck, () => undefined);
+    await fake.advanceBy(0);
+    await expect(pending).resolves.toMatchObject({ outcome: "quarantined", reason: expect.stringContaining("no POST request matched") });
+  });
+
+  it("reports a terminal failed response rather than waiting until the deadline", async () => {
+    const { pending, fake } = await checkFinal(statusCheck, (monitor) => {
+      const key = {};
+      const sent = request("/api/save");
+      monitor.began(key, sent);
+      monitor.ended(key, { ...sent, status: null, failed: true });
+    });
+    await fake.advanceBy(0);
+    await expect(pending).resolves.toMatchObject({ outcome: "quarantined", reason: expect.stringContaining("no response") });
+  });
+});
