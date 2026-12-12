@@ -22,3 +22,9 @@ export * from "./proof-hash.js";
 export * from "./handoff.js";
 export * from "./done-check.js";
 export * from "./run-result-claims.js";
+export * from "./ax-journeeze-evidence.js";
+export type { AxComparisonDimension, AxEvent } from "./ax-evaluation.js";
+export { AX_CONTRACT_VERSION, AX_SOURCE_KINDS, AxEventSchema, AxEvidenceIdSchema, baselineBeforeThresholds, compareAx } from "./ax-evaluation.js";
+export {
+  AxExecutionDescriptorSchema, executeAxReplay, type AxReplayOutcome,
+} from "./ax-replay.js";

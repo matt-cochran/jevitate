@@ -1,5 +1,16 @@
 # jevitate
 
+## 0.34.0
+
+### Minor Changes
+
+- Evaluate human and agent journeys against shared job outcomes. Export approved agent playbooks, publish scoped resistance observations, and use Journeeze Help and Work with independent verification.
+
+### Patch Changes
+
+- Updated dependencies
+  - @jevitate/cli@0.34.0
+
 ## 0.33.0
 
 ### Minor Changes

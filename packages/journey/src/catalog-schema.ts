@@ -1,3 +1,5 @@
+import { AxPlaybookSchema } from "./ax-playbook-schema.js";
+export type { AxPlaybook } from "./ax-playbook-schema.js";
 import { z } from "zod";
 import { AcceptedFindingsSchema, ExtensionsSchema } from "./journey.js";
 import { ApprovalProvenanceSchema, ApprovalsReportSchema } from "./approval-schema.js";
@@ -496,3 +498,128 @@ export const CatalogAnalysisSchema = z
   })
   .strict();
 export type CatalogAnalysis = z.infer<typeof CatalogAnalysisSchema>;
+
+/**
+ * The extension is versioned and negotiated explicitly: a reader that does not speak its major
+ * version, or cannot provide a capability it requires, fails visibly instead of ignoring or guessing.
+ * Its descriptors reference the catalog's own ids (job, journey, optional step and desired outcome —
+ * the shared outcome anchor) and add the actor kind, the surface, an authority reference, the required
+ * input bindings by name (a secret is a secret-store reference, never a value) and an independently
+ * observable done-check reference.
+ */
+export const AX_EXTENSION_NAMESPACE = "ax" as const;
+export const AX_EXTENSION_MAJOR = 1 as const;
+
+/** Who performs the operation: a person, an agent, or a mix of both. */
+export const AX_ACTOR_KINDS = ["human", "agent", "mixed"] as const;
+export type AxActorKind = (typeof AX_ACTOR_KINDS)[number];
+
+/** The surface the actor uses. `react` is the browser UI; the rest are programmatic surfaces. */
+export const AX_SURFACES = ["react", "mcp", "cli", "api"] as const;
+export type AxSurface = (typeof AX_SURFACES)[number];
+
+/** The capabilities an AX extension may require; a reader must provide every capability it requires. */
+export const AX_CAPABILITIES = ["actor-descriptor", "shared-outcome-anchor", "input-bindings", "done-check-reference", "playbooks"] as const;
+export type AxCapability = (typeof AX_CAPABILITIES)[number];
+
+/** An authority reference: a role, a scope or a grant id — a reference, never a credential. */
+export const AxAuthorityRefSchema = z.object({ kind: z.enum(["role", "scope", "grant"]), ref: z.string().min(1).max(200) }).strict();
+export type AxAuthorityRef = z.infer<typeof AxAuthorityRefSchema>;
+
+/** One required input binding, by name: a secret is a secret-store reference, never a journey parameter value. */
+export const AxInputBindingSchema = z
+  .object({ name: CatalogIdSchema, required: z.boolean(), source: z.enum(["param", "secret-store"]) })
+  .strict();
+export type AxInputBinding = z.infer<typeof AxInputBindingSchema>;
+
+/** The independently observable done check the actor is judged by — a reference, not a copy of the check. */
+export const AxDoneCheckRefSchema = z.object({ ref: z.string().min(1).max(200), observable: z.literal(true) }).strict();
+export type AxDoneCheckRef = z.infer<typeof AxDoneCheckRefSchema>;
+
+/**
+ * A versioned actor and execution descriptor over the catalog's job / journey / step / desired
+ * outcome ids. `outcome` is the shared outcome anchor a UX author and an AX actor both point at.
+ */
+export const AxActorExecutionDescriptorSchema = z
+  .object({
+    version: z.literal(AX_EXTENSION_MAJOR),
+    actorKind: z.enum(AX_ACTOR_KINDS),
+    surface: z.enum(AX_SURFACES),
+    job: CatalogIdSchema,
+    journey: CatalogIdSchema,
+    step: CatalogIdSchema.optional(),
+    /** The desired outcome id — the shared outcome anchor between UX and AX. */
+    outcome: CatalogIdSchema.optional(),
+    authority: AxAuthorityRefSchema,
+    inputs: z.array(AxInputBindingSchema).max(50),
+    doneCheck: AxDoneCheckRefSchema,
+  })
+  .strict();
+export type AxActorExecutionDescriptor = z.infer<typeof AxActorExecutionDescriptorSchema>;
+
+/** The `extensions.ax` payload: a major version, the capabilities it requires, and its descriptors. */
+export const AxExtensionSchema = z
+  .object({
+    version: z.number().int().min(1),
+    requiredCapabilities: z.array(z.string().min(1).max(64)).max(16).optional(),
+    actors: z.array(AxActorExecutionDescriptorSchema).min(1).max(50),
+    playbooks: z.array(AxPlaybookSchema).max(25).optional(),
+  })
+  .strict();
+export type AxExtension = z.infer<typeof AxExtensionSchema>;
+
+/** The outcome of negotiating one raw `extensions.ax` payload against the capabilities a reader provides. */
+export interface AxNegotiation {
+  readonly extension?: AxExtension;
+  readonly issues: readonly string[];
+}
+
+/**
+ * Negotiates one raw `extensions.ax` payload. A malformed payload, an unsupported major version and an
+ * unknown required capability each produce an issue and no extension; the caller decides how visible
+ * that is (the catalog bundle refuses the export). The returned extension is exactly the schema-valid
+ * shape a compatible reader sees, so a legacy bundle (no `ax` namespace) is never affected.
+ */
+export function negotiateAxExtension(raw: unknown, supported: ReadonlySet<string> = new Set(AX_CAPABILITIES)): AxNegotiation {
+  const parsed = AxExtensionSchema.safeParse(raw);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".") || "(root)"} ${i.message}`).join("; ");
+    return { issues: [`the AX extension is malformed: ${issues}`] };
+  }
+  const extension = parsed.data;
+  if (extension.version !== AX_EXTENSION_MAJOR) {
+    return { issues: [`the AX extension major ${extension.version} is not supported (this reader speaks ${AX_EXTENSION_MAJOR})`] };
+  }
+  const unknown = [...new Set(extension.requiredCapabilities ?? [])].filter((c) => !supported.has(c));
+  if (unknown.length > 0) {
+    return { issues: [`the AX extension requires unsupported ${unknown.length === 1 ? "capability" : "capabilities"}: ${unknown.join(", ")}`] };
+  }
+  return { extension, issues: [] };
+}
+
+/** The version of the shared AX extension fixture below; independent UX/AX integrations pin it. */
+
+
+/**
+ * The shared, versioned AX extension fixture that independent UX/AX integrations and focused checks
+ * use, so both sides negotiate the same payload. It is inert data (it names catalog ids but is not a
+ * live catalog entry) and validates against `AxExtensionSchema` by construction.
+ */
+export const AX_EXTENSION_FIXTURE: AxExtension = {
+  version: AX_EXTENSION_MAJOR,
+  requiredCapabilities: AX_CAPABILITIES.filter((capability) => capability !== "playbooks"),
+  actors: [
+    {
+      version: AX_EXTENSION_MAJOR,
+      actorKind: "mixed",
+      surface: "react",
+      job: "review-work",
+      journey: "review-work",
+      step: "judge",
+      outcome: "verdict-fast",
+      authority: { kind: "role", ref: "reviewer" },
+      inputs: [{ name: "verdict", required: true, source: "param" }],
+      doneCheck: { ref: "verdict-recorded", observable: true },
+    },
+  ],
+};

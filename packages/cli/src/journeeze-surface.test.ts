@@ -54,6 +54,24 @@ const publishTool = () =>
   buildMcpTools({ journeysDir: join(dir, "journeys"), pathRoots: [dir], runCli: makeInProcessCliRunner(() => buildProgram(cliDeps())) }).find((t) => t.name === "publish_to_journeeze")!;
 
 describe("MCP publish_to_journeeze", () => {
+  it("discovers the approved catalog publisher only when it is wired, with its registered schema", async () => {
+    const discover = (tools: ReturnType<typeof buildMcpTools>) => tools.find((tool) => tool.name === "ax_capabilities")!;
+    const dependencies = { journeysDir: join(dir, "journeys"), pathRoots: [dir] };
+    const offline = await discover(buildMcpTools(dependencies)).handler({ query: "publish" });
+    expect(JSON.parse(offline.content[0]!.text).capabilities).toEqual([]);
+    const tools = buildMcpTools({ ...dependencies, runCli: makeInProcessCliRunner(() => buildProgram(cliDeps())) });
+    const publish = tools.find((tool) => tool.name === "publish_to_journeeze")!;
+    const result = await discover(tools).handler({ query: "publish" });
+    expect(JSON.parse(result.content[0]!.text).capabilities).toEqual([
+      expect.objectContaining({
+        id: "catalog.publish_approved",
+        toolName: publish.name,
+        authorization: "trusted-host-dependency",
+        inputSchema: publish.inputSchema,
+      }),
+    ]);
+  });
+
   it("without a resolvable key: refused, telling a person to run `jevitate connect journeeze`", async () => {
     const res = await publishTool().handler({ dryRun: true });
     expect(JSON.parse(res.content[0]!.text)).toMatchObject({ code: "E_JOURNEEZE_NOT_CONNECTED", message: expect.stringMatching(/jevitate connect journeeze/) });

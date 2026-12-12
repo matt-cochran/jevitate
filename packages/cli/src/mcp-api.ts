@@ -2,7 +2,7 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { withSiteGate } from "./site-gate-cli.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult } from "@modelcontextprotocol/sdk/types.js";
-import { ALLOWED_TOOLS, FORBIDDEN_TOOLS, findCapabilities, type AiGenerateTextArgs, type AiGenerateTextResult } from "@jevitate/mcp-facade";
+import { ALLOWED_TOOLS, FORBIDDEN_TOOLS, AX_CONTRACT_MAJOR, AX_CONTRACT_VERSION, discoverAxCapabilities, findCapabilities, type AiGenerateTextArgs, type AiGenerateTextResult } from "@jevitate/mcp-facade";
 import { MissionTargetRegistry, FsMissionQueueStore } from "@jevitate/missions";
 import { FsInboxStore } from "@jevitate/inbox";
 import { ALL_CREDENTIAL_KEYS, envCredentialStore, type CredentialStore, type GenerationPort, type SetupRequiredResult } from "@jevitate/ai-core";
@@ -31,7 +31,7 @@ import type { McpCliRunner } from "./mcp-cli-runner.js";
 import { currentEngineInfo, type EngineInfo } from "./engine.js";
 import { loadTargetsFile } from "./target-config.js";
 import type { McpToolCtx } from "./mcp-tools/shared.js";
-import { errorResult } from "./mcp-tools/shared.js";
+import { errorResult, jsonResult } from "./mcp-tools/shared.js";
 import { findingTools } from "./mcp-tools/findings.js";
 import { journeyTools } from "./mcp-tools/journey.js";
 import { exploreTools } from "./mcp-tools/explore.js";
@@ -349,6 +349,27 @@ export function buildMcpTools(deps: McpApiDeps): McpTool[] {
   };
 
   cliTools(ctx, wired);
+  wired.ax_capabilities = {
+    description: "Find registered AX tools for a task. Returns capability IDs, tool names, input schemas, and authorization requirements.",
+    inputSchema: {
+      type: "object",
+      properties: { query: { type: "string", description: "Filter by capability ID, title, or description." } },
+      additionalProperties: false,
+    },
+    handler: async (args) => {
+      if (Object.keys(args).some((key) => key !== "query") ||
+          (args.query !== undefined && typeof args.query !== "string")) {
+        return errorResult({ error: "invalid_args", message: "Expected an optional string query." });
+      }
+      const capabilities = discoverAxCapabilities(args.query, "mcp").flatMap((capability) => {
+        const tool = wired[capability.toolName];
+        if (!tool || (capability.toolName === "publish_to_journeeze" && !deps.runCli)) return [];
+        const { id, toolName, title, risk, authorization } = capability;
+        return [{ id, toolName, title, risk, authorization, description: tool.description, inputSchema: tool.inputSchema }];
+      });
+      return jsonResult({ contractVersion: AX_CONTRACT_VERSION, contractMajor: AX_CONTRACT_MAJOR, capabilities });
+    },
+  };
 
 
   const notImplemented =

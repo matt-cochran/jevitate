@@ -9,8 +9,9 @@ import { buildMcpTools, type McpApiDeps } from "./mcp-api.js";
 import { journeyReviewHash } from "./journey-review.js";
 
 /**
- * 0.30.0 MCP surface (d-queue-journeys-mcp): the served tools are exactly `ALLOWED_TOOLS`, and the only
- * additions since 0.29.0 are `queue_journey` (#797, owner decision 8) and `shorten_journey` (#801). `queue_journey` refuses a secret
+ * The current MCP surface serves exactly `ALLOWED_TOOLS`. The 0.30.0 additions were
+ * `queue_journey` (#797) and `shorten_journey` (#801). The AX update adds read-only
+ * `ax_capabilities` discovery. `queue_journey` refuses a secret
  * param by name before anything is written, and queues a promoted Journey only, bound to its hash.
  */
 
@@ -64,16 +65,16 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
-describe("0.30.0: the served MCP tools", () => {
+describe("The served MCP tools", () => {
   it("buildMcpTools(deps).map(t => t.name) deep-equals ALLOWED_TOOLS", () => {
     expect(buildMcpTools({ journeysDir: "/unused" }).map((t) => t.name)).toEqual([...ALLOWED_TOOLS]);
   });
 
-  it("the only differences from the 0.29.0 list are ['queue_journey', 'shorten_journey']: nothing else added, nothing removed", () => {
+  it("adds only the 0.30.0 queueing tools and AX discovery to the 0.29.0 list", () => {
     const now = new Set<string>(ALLOWED_TOOLS);
     const then = new Set<string>(ALLOWED_TOOLS_0_29_0);
     // #797 queue_journey; #801 shorten_journey (owner decision, after the experiment).
-    expect([...now].filter((t) => !then.has(t))).toEqual(["queue_journey", "shorten_journey"]);
+    expect([...now].filter((t) => !then.has(t))).toEqual(["queue_journey", "shorten_journey", "ax_capabilities"]);
     expect([...then].filter((t) => !now.has(t))).toEqual([]);
     expect((FORBIDDEN_TOOLS as readonly string[]).includes("queue_journey")).toBe(false);
   });

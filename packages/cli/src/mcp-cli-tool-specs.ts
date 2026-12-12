@@ -136,7 +136,10 @@ export const CLI_TOOL_SPECS: readonly CliToolSpec[] = [
         check: { kind: "path[]", flag: "--check" },
         productName: s("--product-name"),
       },
-      omitted: { ...LOCATION_FLAGS,  "--dir": OMIT.storeDir, ...JSON_FLAG },
+      omitted: {
+        ...LOCATION_FLAGS, "--dir": OMIT.storeDir, ...JSON_FLAG,
+        "--playbooks-out": "operator-selected host output for the approved Junior companion; the MCP bundle export writes only its existing project-confined bundle",
+      },
     },
   },
   {

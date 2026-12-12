@@ -49,6 +49,19 @@
     - flags=--json required=false mandatory=false negate=false variadic=false default=null description=emit a JSON envelope
     - flags=--no-verify required=false mandatory=false negate=true variadic=false default=null description=skip the live auth check (offline / CI): report presence and source only
 
+# ax-report
+  description: compare saved AX observations for one job outcome (local and read-only)
+  arguments:
+    - name=file required=true variadic=false default=null
+  options:
+    - flags=--baseline <file> required=true mandatory=false negate=false variadic=false default=null description=compare metrics with a saved AX observation baseline
+    - flags=--by <dimension> required=true mandatory=false negate=false variadic=false default="surface" choices=["surface","actor_kind","guidance"] description=comparison dimension
+    - flags=--job <id> required=true mandatory=true negate=false variadic=false default=null description=exact catalog job ID
+    - flags=--json required=false mandatory=false negate=false variadic=false default=null description=emit the JSON envelope
+    - flags=--outcome <id> required=true mandatory=true negate=false variadic=false default=null description=exact catalog outcome ID
+    - flags=--product <id> required=true mandatory=true negate=false variadic=false default=null description=exact product ID in the saved observations
+    - flags=--tenant <id> required=true mandatory=true negate=false variadic=false default=null description=exact tenant ID in the saved observations
+
 # baseline
   description: named baselines for `diff`, `report --baseline` and `check --baseline`
 
@@ -160,6 +173,7 @@
     - flags=--journeys-dir <path> required=true mandatory=false negate=false variadic=false default=null description=the Journey store only; wins over --project for journeys, while the catalog still comes from --project
     - flags=--json required=false mandatory=false negate=false variadic=false default=null description=emit a JSON envelope
     - flags=--out <dir> required=true mandatory=true negate=false variadic=false default=null description=the directory bundle.json is written to (created if missing)
+    - flags=--playbooks-out <file> required=true mandatory=false negate=false variadic=false default=null description=write a local Junior companion beside the bundle directory
     - flags=--product-name <name> required=true mandatory=false negate=false variadic=false default=null description=the bundle's product.name (default: the project's package.json name, else its folder name)
     - flags=--project <path> required=true mandatory=false negate=false variadic=false default=null description=the project: a .jevitate directory or the directory containing it; sets the catalog dir and the default journeys dir
 
@@ -1502,6 +1516,42 @@
     - flags=--dry-run required=false mandatory=false negate=false variadic=false default=null description=export and validate the bundle and resolve the connection, but send nothing
     - flags=--json required=false mandatory=false negate=false variadic=false default=null description=emit a JSON envelope (never contains the key)
     - flags=--product-name <name> required=true mandatory=false negate=false variadic=false default=null description=the bundle's product.name (default: the connected Journeeze product's name)
+
+# publish journeeze-ax-bridge
+  description: Bridge host-configured Journeeze AX pilot tools to MCP stdio
+
+# publish journeeze-help
+  description: Read published guidance from a configured Journeeze project and site
+  options:
+    - flags=--journey <uuid> required=true mandatory=false negate=false variadic=false default=null description=read the instructions of one published guide
+    - flags=--json required=false mandatory=false negate=false variadic=false default=null description=emit a JSON envelope
+    - flags=--project <uuid> required=true mandatory=true negate=false variadic=false default=null description=Journeeze project ID
+    - flags=--query <text> required=true mandatory=false negate=false variadic=false default=null description=filter published guides by title or goal
+    - flags=--site <uuid> required=true mandatory=true negate=false variadic=false default=null description=Journeeze site ID
+
+# publish journeeze-observations
+  description: Send AX observations or a saved journey run to the host-configured Journeeze MCP endpoint
+  arguments:
+    - name=file required=true variadic=false default=null
+  options:
+    - flags=--job <id> required=true mandatory=false negate=false variadic=false default=null description=catalog job for run evidence
+    - flags=--journey <id> required=true mandatory=false negate=false variadic=false default=null description=catalog journey for run evidence
+    - flags=--journey-hash <hash> required=true mandatory=false negate=false variadic=false default=null description=exact approved journey content hash for run evidence
+    - flags=--local-product <id> required=true mandatory=true negate=false variadic=false default=null description=product ID in the source evidence
+    - flags=--local-tenant <id> required=true mandatory=true negate=false variadic=false default=null description=tenant ID in the source evidence
+    - flags=--outcome <id> required=true mandatory=false negate=false variadic=false default=null description=catalog outcome for run evidence
+    - flags=--project <uuid> required=true mandatory=true negate=false variadic=false default=null description=Journeeze project ID
+    - flags=--run-evidence required=false mandatory=false negate=false variadic=false default=null description=derive observations from a saved Jevitate run evidence file
+    - flags=--source-kind <kind> required=true mandatory=false negate=false variadic=false default=null description=explicit real or synthetic cohort for run evidence
+    - flags=--tenant <uuid> required=true mandatory=true negate=false variadic=false default=null description=Journeeze tenant ID
+
+# publish journeeze-replay-work
+  description: Replay a host-authorized saved Journeeze Work read and verify its state independently
+  arguments:
+    - name=fixture-id required=true variadic=false default=null
+  options:
+    - flags=--ax-report-out <file> required=true mandatory=false negate=false variadic=false default=null description=write a new local AX observation file for ax-report
+    - flags=--json required=false mandatory=false negate=false variadic=false default=null description=emit the replay evidence as JSON
 
 # record
   description: record a demonstrated flow into a `{recording, values}` take file (authoring plane)
