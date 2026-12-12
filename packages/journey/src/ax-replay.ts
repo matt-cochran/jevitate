@@ -417,28 +417,3 @@ export async function executeAxReplay(descriptor: AxExecutionDescriptor, deps: A
   // Unreachable: the loop always returns at attempt === maxAttempts.
   return finish("negative", maxAttempts, "not-run", "E_AX_RETRY_EXHAUSTED");
 }
-
-// ── Regression cases ──────────────────────────────────────────────────────────────────────────
-
-/**
- * A committed regression case: the descriptor to replay and the outcome it must produce. `negative`
- * and `recovered` cases pin the boundary's classification of non-happy outcomes.
- */
-export interface AxRegressionCase {
-  readonly id: string;
-  readonly descriptor: AxExecutionDescriptor;
-  readonly expected: AxOutcomeState;
-}
-
-export interface AxRegressionResult {
-  readonly id: string;
-  readonly expected: AxOutcomeState;
-  readonly actual: AxOutcomeState;
-  readonly passed: boolean;
-  readonly outcome: AxReplayOutcome;
-}
-
-export async function runAxRegressionCase(c: AxRegressionCase, deps: AxReplayDeps): Promise<AxRegressionResult> {
-  const outcome = await executeAxReplay(c.descriptor, deps);
-  return { id: c.id, expected: c.expected, actual: outcome.state, passed: c.expected === outcome.state, outcome };
-}
