@@ -1,3 +1,4 @@
+import { registerAxReport } from "./ax-report-cli.js";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Command } from "commander";
@@ -67,6 +68,7 @@ async function reportJourneezeHint(json: boolean | undefined): Promise<string> {
 }
 
 export function registerReportCommands(program: Command, deps: ReportCliDeps): void {
+  registerAxReport(program);
   program
     .command("report")
     .description("one deduped defect list for a target across every mode and run (markdown + JSON envelope)")

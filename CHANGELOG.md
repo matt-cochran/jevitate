@@ -5,6 +5,13 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/) (pre-1.0: a minor version bump may include
 behaviour changes).
 
+## [0.34.0] – 2026-12-12
+
+### Added
+
+- Evaluate human and agent journeys against shared job outcomes, export approved agent playbooks, and use Journeeze Help and Work with independent verification (#898).
+- Publish scoped resistance observations while preserving local evidence for retry.
+
 ## [0.33.0] – 2026-12-08
 
 ### Added

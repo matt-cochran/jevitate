@@ -3,8 +3,9 @@ import { existsSync } from "node:fs";
 import { isRecord } from "@jevitate/domain";
 import { copyFile, lstat, mkdir, open, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, resolve, sep } from "node:path";
-import { CatalogInputError, CatalogLoader, PERSONAS_FILE } from "./catalog.js";
-import { buildCatalogBundle, BUNDLE_KIND, looksPersonal, subtitlesTextProblem, type CatalogBundleDemoInput, type CatalogBundleFinding, type CheckRecordInput } from "./catalog-bundle.js";
+import { CatalogInputError, CatalogLoader, PERSONAS_FILE, type Catalog } from "./catalog.js";
+import { buildCatalogBundle, catalogPlaybookCandidates, APPROVED_PLAYBOOKS_KIND, BUNDLE_KIND, looksPersonal, subtitlesTextProblem, type CatalogBundleInput, type CatalogBundleDemoInput, type CatalogBundleFinding, type CheckRecordInput } from "./catalog-bundle.js";
+import { verifyCurrentPrApproval, type PrReviewCheckDeps } from "./approval-provenance.js";
 import { currentDigest, readApprovedDemo } from "./approved-demo.js";
 import { collectBundleFindings, locatorFindings } from "./catalog-bundle-findings.js";
 import { execGitReadOnly, type GitExec } from "./change-context.js";
@@ -46,6 +47,8 @@ export interface ExportCatalogBundleRequest {
   readonly journeysDir: string;
   /** Where `bundle.json` is written (created if missing). */
   readonly outDir: string;
+  /** Opt-in local Junior companion. Must be beside the bundle directory. */
+  readonly playbooksOut?: string;
   /** `jevitate check` records (`check.json`) to export; default `<project>/jevitate-check/check.json` when it exists. */
   readonly checkFiles?: readonly string[];
   /** `product.name` (e.g. the connected Journeeze product's); default the project's package.json name, else its folder name. */
@@ -55,6 +58,7 @@ export interface ExportCatalogBundleRequest {
 /** Seams (tests; d464c's findings source). */
 export interface ExportCatalogBundleDeps {
   readonly git?: GitExec;
+  readonly prReview?: Pick<PrReviewCheckDeps, "env" | "forge">;
   readonly version?: () => string;
   /** d464c: the machine findings to export (default: the project's runs, UX reports and ledger — `collectBundleFindings`). */
   readonly findings?: () => Promise<readonly CatalogBundleFinding[]>;
@@ -64,6 +68,7 @@ export interface ExportCatalogBundleResult {
   readonly format: CatalogExportFormat;
   /** The written bundle file (`<outDir>/bundle.json`). */
   readonly bundlePath: string;
+  readonly playbooksPath?: string;
   /** `sha256-<hex of bundle.json>` — the upload's Idempotency-Key (upload contract §4). */
   readonly digest: string;
   readonly counts: {
@@ -255,10 +260,63 @@ async function approvedDemos(journeysDir: string, ids: readonly string[], warnin
   return out;
 }
 
+async function approvedPlaybooksPath(raw: string, outDir: string): Promise<string> {
+  if (raw.trim() === "" || raw.includes("\0")) throw new CatalogExportOutError("--playbooks-out needs a file path");
+  const path = resolve(raw);
+  if (path === outDir || dirname(path) !== dirname(outDir)) {
+    throw new CatalogExportOutError("--playbooks-out must name a file beside the bundle directory");
+  }
+  const previous = await lstat(path).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return undefined;
+    throw error;
+  });
+  if (previous !== undefined) {
+    const kind = previous.isFile()
+      ? await readJson(path, "previous playbooks companion").then((value) => isRecord(value) ? value.kind : undefined)
+      : undefined;
+    if (kind !== APPROVED_PLAYBOOKS_KIND) throw new CatalogExportOutError("--playbooks-out exists and is not an approved playbooks companion");
+  }
+  return path;
+}
+
+async function writeCatalogArtifact(path: string, text: string): Promise<void> {
+  const tmp = join(dirname(path), `.${basename(path)}.${randomBytes(6).toString("hex")}.tmp`);
+  try {
+    await writeFile(tmp, text, { encoding: "utf8", flag: "wx" });
+    await rename(tmp, path);
+  } catch (err) {
+    await rm(tmp, { force: true });
+    throw err;
+  }
+}
+
+async function verifiedPlaybookReviews(
+  catalog: Catalog,
+  deps: NonNullable<ExportCatalogBundleDeps["prReview"]>,
+): Promise<NonNullable<CatalogBundleInput["verifiedPlaybookReviews"]>> {
+  type Approval = NonNullable<Catalog["jobs"][number]["approval"] | Catalog["journeys"][number]["approval"]>;
+  const verified = new Set<Approval>();
+  const attempted = new Set<Approval>();
+  const verify = async (kind: "job" | "journey", entry: { id: string; contentHash: string; approval?: Approval }) => {
+    const { id, contentHash, approval } = entry;
+    if (approval?.provenance?.channel !== "pr-review" || attempted.has(approval)) return;
+    attempted.add(approval);
+    if (await verifyCurrentPrApproval(catalog, kind, id, contentHash, approval, deps)) verified.add(approval);
+  };
+  for (const { job, journey, playbook } of catalogPlaybookCandidates(catalog)) {
+    if (job.status !== "approved" || playbook.refs.jobId !== job.id
+        || journey?.job !== job.id || !journey.promoted || journey.changedSinceApproval) continue;
+    await verify("job", job);
+    await verify("journey", journey);
+  }
+  return verified;
+}
+
 export async function exportCatalogBundle(req: ExportCatalogBundleRequest, deps: ExportCatalogBundleDeps = {}): Promise<ExportCatalogBundleResult> {
   const git = deps.git ?? execGitReadOnly;
   const outDir = resolve(req.outDir);
   await assertBundleDir(outDir);
+  const playbooksPath = req.playbooksOut === undefined ? undefined : await approvedPlaybooksPath(req.playbooksOut, outDir);
 
   const root = req.catalogDir === null ? process.cwd() : dirname(resolve(req.catalogDir));
   const catalog = await new CatalogLoader({ catalogDir: req.catalogDir, journeysDir: req.journeysDir }).load();
@@ -284,16 +342,20 @@ export async function exportCatalogBundle(req: ExportCatalogBundleRequest, deps:
   const demos = await approvedDemos(req.journeysDir, catalog.journeys.filter((j) => j.promoted).map((j) => j.id), demoWarnings);
   const locators = locatorFindings(catalog.journeys.filter((j) => j.promoted), testIdAttributesOrDefault(req.catalogDir));
   const collected = new Set(found.findings.map((f) => f.fingerprint));
-  const { bundle, media, warnings: buildWarnings } = buildCatalogBundle({
+  const { approvedPlaybooks, bundle, media, warnings: buildWarnings } = buildCatalogBundle({
     producer: { version: (deps.version ?? readCliVersion)(), ...(head === null || head === "" ? {} : { commit: head }) },
     productName: await productNameOf(req, root),
     catalog,
+    verifiedPlaybookReviews: await verifiedPlaybookReviews(catalog, deps.prReview ?? {}),
     personaFields,
     checks,
     findings: [...found.findings, ...locators.findings.filter((f) => !collected.has(f.fingerprint))],
     demos,
   });
 
+  if (playbooksPath !== undefined && approvedPlaybooks === undefined) {
+    throw new CatalogExportOutError("The catalog has no approved playbooks to export");
+  }
   const text = `${JSON.stringify(bundle, null, 2)}\n`;
   const bytes = Buffer.byteLength(text, "utf8");
   if (bytes > MAX_BUNDLE_BYTES) throw new CatalogInputError(`the bundle is ${bytes} bytes; the contract's limit is ${MAX_BUNDLE_BYTES} (16 MiB)`);
@@ -308,18 +370,15 @@ export async function exportCatalogBundle(req: ExportCatalogBundleRequest, deps:
     await copyFile(m.source, to);
   }
   const bundlePath = join(outDir, BUNDLE_FILE);
-  const tmp = join(outDir, `.${BUNDLE_FILE}.${randomBytes(6).toString("hex")}.tmp`);
-  try {
-    await writeFile(tmp, text, { encoding: "utf8", flag: "wx" });
-    await rename(tmp, bundlePath);
-  } catch (err) {
-    await rm(tmp, { force: true });
-    throw err;
+  await writeCatalogArtifact(bundlePath, text);
+  if (playbooksPath !== undefined && approvedPlaybooks !== undefined) {
+    await writeCatalogArtifact(playbooksPath, `${JSON.stringify(approvedPlaybooks, null, 2)}\n`);
   }
 
   return {
     format: req.format,
     bundlePath,
+    ...(playbooksPath === undefined ? {} : { playbooksPath }),
     digest: `sha256-${createHash("sha256").update(text, "utf8").digest("hex")}`,
     counts: {
       personas: bundle.catalog.personas.length,
@@ -337,5 +396,5 @@ export async function exportCatalogBundle(req: ExportCatalogBundleRequest, deps:
 /** The human rendering (no `--json`). */
 export function renderCatalogExport(r: ExportCatalogBundleResult): string {
   const c = r.counts;
-  return `wrote ${r.bundlePath} (${r.digest}): ${c.personas} persona(s), ${c.jobs} job(s), ${c.journeys} Journey(s), ${c.demos} demo(s) with ${c.media} media file(s), ${c.checks} check(s), ${c.findings} finding(s)\n${r.warnings.map((w) => `warning: ${w}\n`).join("")}`;
+  return `wrote ${r.bundlePath} (${r.digest}): ${c.personas} persona(s), ${c.jobs} job(s), ${c.journeys} Journey(s), ${c.demos} demo(s) with ${c.media} media file(s), ${c.checks} check(s), ${c.findings} finding(s)\n${r.playbooksPath === undefined ? "" : `wrote approved playbooks to ${r.playbooksPath}\n`}${r.warnings.map((w) => `warning: ${w}\n`).join("")}`;
 }
