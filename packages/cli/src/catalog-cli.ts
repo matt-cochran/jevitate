@@ -1,3 +1,4 @@
+import { registerResistanceDelivery } from "./ax-resistance-cli.js";
 import { writeFile } from "node:fs/promises";
 import { Command } from "commander";
 import { ok, fail } from "./envelope.js";
@@ -403,13 +404,14 @@ export function registerCatalogCommands(program: Command, deps: CliDeps): void {
       )
       .requiredOption("--format <format>", `the bundle format (${CATALOG_EXPORT_FORMATS.join(" | ")})`)
       .requiredOption("--out <dir>", "the directory bundle.json is written to (created if missing)")
+      .option("--playbooks-out <file>", "write a local Junior companion beside the bundle directory")
       .option("--check <file>", "a `jevitate check` record (check.json) to include; repeatable (default: <project>/jevitate-check/check.json when it exists)", collectRepeatable, [])
       .option("--product-name <name>", "the bundle's product.name (default: the project's package.json name, else its folder name)")
       .option("--dir <path>", DEPRECATED_PROJECT_DIR_HELP),
   )
     .option("--json", "emit a JSON envelope")
     .action(async function (this: Command) {
-      const { dir, project, journeysDir, json, format, out, check, productName } = this.opts<{ dir?: string; project?: string; journeysDir?: string; json?: boolean; format: string; out: string; check: string[]; productName?: string }>();
+      const { dir, project, journeysDir, json, format, out, check, productName, playbooksOut } = this.opts<{ dir?: string; project?: string; journeysDir?: string; json?: boolean; format: string; out: string; check: string[]; productName?: string; playbooksOut?: string }>();
       if (!(CATALOG_EXPORT_FORMATS as readonly string[]).includes(format)) {
         emitJson(program, fail("E_CATALOG_EXPORT_ARGS", `--format must be one of ${CATALOG_EXPORT_FORMATS.join(" | ")} (got ${JSON.stringify(format)})`));
         return;
@@ -434,6 +436,7 @@ export function registerCatalogCommands(program: Command, deps: CliDeps): void {
           catalogDir: layout.catalogDir,
           journeysDir: layout.journeysDir,
           outDir: out,
+          ...(playbooksOut === undefined ? {} : { playbooksOut }),
           ...(check.length === 0 ? {} : { checkFiles: check }),
           ...(productName === undefined ? {} : { productName }),
         });
@@ -486,6 +489,7 @@ export function registerCatalogCommands(program: Command, deps: CliDeps): void {
   // #464: `publish journeeze` — export + upload with the key jevitate resolves itself (secret store
   // or JOURNEEZE_UPLOAD_KEY in CI). MCP `publish_to_journeeze` mirrors it and never sees the key.
   const publish = program.command("publish").description("#464: publish this project's catalog to a connected service");
+  registerResistanceDelivery(publish, program);
   publish
     .command("journeeze")
     .description(

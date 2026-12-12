@@ -1,5 +1,5 @@
-import { JOURNEY_MISSION_OUTCOME, JOURNEY_RUN_OUTCOMES, MISSION_EXIT_CODES, MISSION_OUTCOMES, isRecord, type MissionOutcome } from "@jevitate/domain";
-import { flatJourneySteps, isSecretName, type CatalogApproval, type Journey } from "@jevitate/journey";
+import { JOURNEY_MISSION_OUTCOME, JOURNEY_RUN_OUTCOMES, MISSION_EXIT_CODES, MISSION_OUTCOMES, contentHash, isRecord, type MissionOutcome } from "@jevitate/domain";
+import { flatJourneySteps, isSecretName, AX_EXTENSION_NAMESPACE, negotiateAxExtension, type AxPlaybook, type CatalogApproval, type Journey } from "@jevitate/journey";
 import { CatalogInputError, findJob, findPersona, type Catalog, type CatalogJourney } from "./catalog.js";
 import { CATALOG_CONTRACT_IDENTITY } from "./catalog-contract-identity.js";
 import { describeRefIssue, jobRefIssues, journeyRefIssues, RESERVED_ANCHORS } from "./catalog-refs.js";
@@ -254,11 +254,14 @@ export interface CheckRecordInput {
   readonly record: unknown;
 }
 
+type PlaybookApproval = NonNullable<Catalog["jobs"][number]["approval"] | Catalog["journeys"][number]["approval"]>;
+
 export interface CatalogBundleInput {
   /** `producer.version` (semver) and `producer.commit` (the product repo's HEAD, when known). */
   readonly producer: { readonly version: string; readonly commit?: string };
   readonly productName: string;
   readonly catalog: Catalog;
+  readonly verifiedPlaybookReviews?: ReadonlySet<PlaybookApproval>;
   /** Each persona's raw `personas.json` keys (all but its `name`/`id`) — the persona hash input. */
   readonly personaFields: ReadonlyMap<string, Readonly<Record<string, unknown>>>;
   readonly checks: readonly CheckRecordInput[];
@@ -268,7 +271,25 @@ export interface CatalogBundleInput {
   readonly demos?: readonly CatalogBundleDemoInput[];
 }
 
+
+export const APPROVED_PLAYBOOKS_KIND = "jevitate.approved-playbooks" as const;
+
+export interface ApprovedPlaybooksCompanion {
+  readonly kind: typeof APPROVED_PLAYBOOKS_KIND;
+  readonly extensions: { readonly ax: {
+    readonly version: 1;
+    readonly requiredCapabilities: readonly ["playbooks"];
+    readonly playbooks: readonly (AxPlaybook & { readonly approval: {
+      readonly status: "approved";
+      readonly approvedBy: "jevitate-job-review";
+      readonly approvedAt: string;
+      readonly contentHash: string;
+    } })[];
+  } };
+}
+
 export interface CatalogBundleBuild {
+  readonly approvedPlaybooks?: ApprovedPlaybooksCompanion;
   readonly bundle: CatalogBundleV1;
   /** #471: the media files to place beside bundle.json (exactly `bundle.files`, with their sources). */
   readonly media: readonly BundleMediaCopy[];
@@ -369,6 +390,93 @@ function bundleApproval(a: CatalogApproval): BundleApproval | null {
   return { contentHash: a.contentHash, at: a.at, ...(channel !== undefined && APPROVAL_CHANNELS.has(channel) ? { channel } : {}) };
 }
 
+function axExtensionIssue(extensions: unknown): string | null {
+  if (!isRecord(extensions) || extensions[AX_EXTENSION_NAMESPACE] === undefined) return null;
+  const { issues } = negotiateAxExtension(extensions[AX_EXTENSION_NAMESPACE]);
+  return issues.length === 0 ? null : issues.join("; ");
+}
+
+
+function isCurrentPlaybookApproval(
+  approval: PlaybookApproval | undefined,
+  reviews: CatalogBundleInput["verifiedPlaybookReviews"],
+): approval is PlaybookApproval {
+  return approval !== undefined && DATE_TIME_RE.test(approval.at)
+    && ((approval.provenance?.channel === "tty" && approval.provenance.agentSignals.length === 0)
+      || (approval.provenance?.channel === "pr-review" && reviews?.has(approval) === true));
+}
+
+export function* catalogPlaybookCandidates(catalog: Catalog) {
+  for (const job of catalog.jobs) {
+    const raw = job.job.extensions?.[AX_EXTENSION_NAMESPACE];
+    if (!isRecord(raw) || raw.playbooks === undefined) continue;
+    const { extension } = negotiateAxExtension(raw);
+    for (const playbook of extension?.playbooks ?? []) {
+      const journey = catalog.journeys.find((candidate) => candidate.id === playbook.refs.journeyId);
+      yield { job, journey, playbook };
+    }
+  }
+}
+
+function guidanceHasPrivateText(value: unknown): boolean {
+  if (typeof value === "string") return machineTextProblem(value, 1000) !== null
+    || /\b(?:Bearer|Basic)\s+\S+|\b(?:gh[pousr]_|github_pat_|sk_live_|sk-proj-|jzrmcp1_)\S+/i.test(value);
+  if (Array.isArray(value)) return value.some(guidanceHasPrivateText);
+  return isRecord(value) && Object.values(value).some(guidanceHasPrivateText);
+}
+
+function approvedPlaybooks({ catalog, verifiedPlaybookReviews }: CatalogBundleInput, refuse: string[]): ApprovedPlaybooksCompanion | undefined {
+  const playbooks: ApprovedPlaybooksCompanion["extensions"]["ax"]["playbooks"][number][] = [];
+  const versions = new Set<string>();
+  for (const { job: entry, journey, playbook } of catalogPlaybookCandidates(catalog)) {
+    const where = `job ${entry.id}: playbook ${playbook.id} version ${playbook.version}`;
+    if (entry.status !== "approved" || !isCurrentPlaybookApproval(entry.approval, verifiedPlaybookReviews)) {
+      refuse.push(`${where} requires a current interactive Job approval or a freshly verified Forge review`);
+      continue;
+    }
+    if (playbook.refs.jobId !== entry.id || journey?.job !== entry.id || !journey.promoted
+        || journey.changedSinceApproval || !isCurrentPlaybookApproval(journey.approval, verifiedPlaybookReviews)) {
+      refuse.push(`${where} requires a linked Journey with a current interactive approval or a freshly verified Forge review`);
+      continue;
+    }
+    if (playbook.refs.outcomeId !== undefined
+        && !entry.job.desiredOutcomes?.some((outcome) => outcome.id === playbook.refs.outcomeId)) {
+      refuse.push(`${where} references an unknown desired outcome`);
+      continue;
+    }
+    if (guidanceHasPrivateText(playbook)) {
+      refuse.push(`${where} contains text that cannot travel in approved guidance`);
+      continue;
+    }
+    const key = `${playbook.id}@${playbook.version}`;
+    if (versions.has(key)) {
+      refuse.push(`${where} duplicates a playbook ID and version`);
+      continue;
+    }
+    versions.add(key);
+    playbooks.push({
+      ...playbook,
+      approval: {
+        status: "approved",
+        approvedBy: "jevitate-job-review",
+        approvedAt: entry.approval.at,
+        contentHash: `sha256:${contentHash(playbook)}`,
+      },
+    });
+  }
+  for (const journey of catalog.journeys) {
+    if (!journey.promoted) continue;
+    const raw = journey.journey.metadata.extensions?.[AX_EXTENSION_NAMESPACE];
+    if (!isRecord(raw) || raw.playbooks === undefined) continue;
+    const { extension } = negotiateAxExtension(raw);
+    if (extension?.playbooks?.length) refuse.push(`journey ${journey.id}: playbook content belongs to the reviewed Job extension`);
+  }
+  return playbooks.length === 0 ? undefined : {
+    kind: APPROVED_PLAYBOOKS_KIND,
+    extensions: { ax: { version: 1, requiredCapabilities: ["playbooks"], playbooks } },
+  };
+}
+
 // ── Personas ─────────────────────────────────────────────────────────────────────────────────
 
 function bundlePersonas(input: CatalogBundleInput, refuse: string[], warn: string[]): BundlePersona[] {
@@ -459,6 +567,8 @@ function bundleJobs(input: CatalogBundleInput, refuse: string[], warn: string[])
   const { catalog } = input;
   return catalog.jobs.map((j) => {
     const { approval: _a, ...rest } = asJson(j.job) as Record<string, unknown> & { approval?: unknown };
+    const axIssue = axExtensionIssue(rest.extensions);
+    if (axIssue !== null) refuse.push("job " + j.id + ": " + axIssue);
     for (const issue of jobTextIssues(rest)) refuse.push(`job ${j.id}: ${issue}`);
     for (const issue of jobRefIssues(catalog, j.id, { enforce: true })) if (issue.severity === "error") refuse.push(describeRefIssue(issue));
     let approval: BundleApproval | null = null;
@@ -552,6 +662,8 @@ function bundleJourneys(catalog: Catalog, refuse: string[], warn: string[]): Exp
       if (c.secretField) refuse.push(`journey ${cj.id}: ${c.path.slice(1)} types a credential-looking field in clear — make it a secret parameter`);
       else if (looksPersonal(c.value)) refuse.push(`journey ${cj.id}: ${c.path.slice(1)} types personal data in clear (an email or 9+ digits) — use a parameter or a synthetic value`);
     }
+    const axIssue = axExtensionIssue(cj.journey.metadata.extensions);
+    if (axIssue !== null) refuse.push("journey " + cj.id + ": " + axIssue);
     const linked = journeyLink(catalog, cj);
     // #478: a promoted Journey the bundle cannot carry refuses the export — never a silent omission.
     if ("omit" in linked) {
@@ -908,6 +1020,7 @@ export function buildCatalogBundle(input: CatalogBundleInput): CatalogBundleBuil
   const personas = bundlePersonas(input, refuse, warn);
   const jobs = bundleJobs(input, refuse, warn);
   const journeys = bundleJourneys(input.catalog, refuse, warn);
+  const playbooks = approvedPlaybooks(input, refuse);
   const findings = input.findings ?? [];
   for (const f of findings) refuse.push(...findingIssues(f));
   for (const [what, n] of [["personas", personas.length], ["jobs", jobs.length], ["journeys", journeys.length], ["findings", findings.length]] as const) {
@@ -923,6 +1036,7 @@ export function buildCatalogBundle(input: CatalogBundleInput): CatalogBundleBuil
   const shown = bundleDemos(input, journeys, warn);
   return {
     media: shown.media,
+    ...(playbooks === undefined ? {} : { approvedPlaybooks: playbooks }),
     bundle: {
       kind: BUNDLE_KIND,
       version: BUNDLE_VERSION,

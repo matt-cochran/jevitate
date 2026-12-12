@@ -60,6 +60,7 @@ export const ALLOWED_TOOLS = [
   // decided by the job's done check; a secret param is refused by name (E_SECRET_PARAM_OVER_MCP). It writes a
   // NEW unpromoted draft and never promotes or approves.
   "shorten_journey",
+  "ax_capabilities",
 ] as const;
 
 export const FORBIDDEN_TOOLS = [

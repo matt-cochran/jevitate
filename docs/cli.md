@@ -14,6 +14,7 @@ Browser automation and testing in one tool: parameterized Journeys that do real 
 
 - [`acceptance`](#acceptance): read-only acceptance evidence tools
 - [`ai`](#ai): check or configure the model gateway credentials jevitate's AI features need
+- [`ax-report`](#ax-report): compare saved AX observations for one job outcome (local and read-only)
 - [`baseline`](#baseline): named baselines for `diff`, `report --baseline` and `check --baseline`
 - [`browser-path`](#browser-path): print the pinned browser revision(s), the browsers dir in use and the executable path
 - [`campaign`](#campaign): journey-anchored test campaigns (#293): many anchored missions, one deduped report
@@ -151,6 +152,32 @@ which keys each AI feature uses, where each comes from (env or ~/.jevitate/crede
 | `--jev-provider <provider>` | report judgment as it would run with this Jev provider: typesafe or openrouter (default: JEVITATE_JEV_PROVIDER, else the TypeSafe key when both are set) |  |  |  |  |
 | `--json` | emit a JSON envelope |  |  |  |  |
 | `--no-verify` | skip the live auth check (offline / CI): report presence and source only |  |  |  |  |
+
+## ax-report
+
+```
+jevitate ax-report [options] <file>
+```
+
+compare saved AX observations for one job outcome (local and read-only)
+
+**Arguments**
+
+| Argument | Description | Required | Default | Choices |
+| --- | --- | --- | --- | --- |
+| `file` |  | yes |  |  |
+
+**Options**
+
+| Flags | Description | Default | Choices | Required | Env |
+| --- | --- | --- | --- | --- | --- |
+| `--baseline <file>` | compare metrics with a saved AX observation baseline |  |  |  |  |
+| `--by <dimension>` | comparison dimension | `surface` | `surface`, `actor_kind`, `guidance` |  |  |
+| `--job <id>` | exact catalog job ID |  |  | yes |  |
+| `--json` | emit the JSON envelope |  |  |  |  |
+| `--outcome <id>` | exact catalog outcome ID |  |  | yes |  |
+| `--product <id>` | exact product ID in the saved observations |  |  | yes |  |
+| `--tenant <id>` | exact tenant ID in the saved observations |  |  | yes |  |
 
 ## baseline
 
@@ -362,6 +389,7 @@ jevitate catalog export [options]
 | `--journeys-dir <path>` | the Journey store only; wins over --project for journeys, while the catalog still comes from --project |  |  |  |  |
 | `--json` | emit a JSON envelope |  |  |  |  |
 | `--out <dir>` | the directory bundle.json is written to (created if missing) |  |  | yes |  |
+| `--playbooks-out <file>` | write a local Junior companion beside the bundle directory |  |  |  |  |
 | `--product-name <name>` | the bundle's product.name (default: the project's package.json name, else its folder name) |  |  |  |  |
 | `--project <path>` | the project: a .jevitate directory or the directory containing it; sets the catalog dir and the default journeys dir |  |  |  |  |
 
@@ -2560,6 +2588,82 @@ jevitate publish journeeze [options]
 | `--dry-run` | export and validate the bundle and resolve the connection, but send nothing |  |  |  |  |
 | `--json` | emit a JSON envelope (never contains the key) |  |  |  |  |
 | `--product-name <name>` | the bundle's product.name (default: the connected Journeeze product's name) |  |  |  |  |
+
+### publish journeeze-ax-bridge
+
+```
+jevitate publish journeeze-ax-bridge
+```
+
+Bridge host-configured Journeeze AX pilot tools to MCP stdio
+
+### publish journeeze-help
+
+```
+jevitate publish journeeze-help [options]
+```
+
+Read published guidance from a configured Journeeze project and site
+
+**Options**
+
+| Flags | Description | Default | Choices | Required | Env |
+| --- | --- | --- | --- | --- | --- |
+| `--journey <uuid>` | read the instructions of one published guide |  |  |  |  |
+| `--json` | emit a JSON envelope |  |  |  |  |
+| `--project <uuid>` | Journeeze project ID |  |  | yes |  |
+| `--query <text>` | filter published guides by title or goal |  |  |  |  |
+| `--site <uuid>` | Journeeze site ID |  |  | yes |  |
+
+### publish journeeze-observations
+
+```
+jevitate publish journeeze-observations [options] <file>
+```
+
+Send AX observations or a saved journey run to the host-configured Journeeze MCP endpoint
+
+**Arguments**
+
+| Argument | Description | Required | Default | Choices |
+| --- | --- | --- | --- | --- |
+| `file` |  | yes |  |  |
+
+**Options**
+
+| Flags | Description | Default | Choices | Required | Env |
+| --- | --- | --- | --- | --- | --- |
+| `--job <id>` | catalog job for run evidence |  |  |  |  |
+| `--journey <id>` | catalog journey for run evidence |  |  |  |  |
+| `--journey-hash <hash>` | exact approved journey content hash for run evidence |  |  |  |  |
+| `--local-product <id>` | product ID in the source evidence |  |  | yes |  |
+| `--local-tenant <id>` | tenant ID in the source evidence |  |  | yes |  |
+| `--outcome <id>` | catalog outcome for run evidence |  |  |  |  |
+| `--project <uuid>` | Journeeze project ID |  |  | yes |  |
+| `--run-evidence` | derive observations from a saved Jevitate run evidence file |  |  |  |  |
+| `--source-kind <kind>` | explicit real or synthetic cohort for run evidence |  |  |  |  |
+| `--tenant <uuid>` | Journeeze tenant ID |  |  | yes |  |
+
+### publish journeeze-replay-work
+
+```
+jevitate publish journeeze-replay-work [options] <fixture-id>
+```
+
+Replay a host-authorized saved Journeeze Work read and verify its state independently
+
+**Arguments**
+
+| Argument | Description | Required | Default | Choices |
+| --- | --- | --- | --- | --- |
+| `fixture-id` |  | yes |  |  |
+
+**Options**
+
+| Flags | Description | Default | Choices | Required | Env |
+| --- | --- | --- | --- | --- | --- |
+| `--ax-report-out <file>` | write a new local AX observation file for ax-report |  |  |  |  |
+| `--json` | emit the replay evidence as JSON |  |  |  |  |
 
 ## record
 
