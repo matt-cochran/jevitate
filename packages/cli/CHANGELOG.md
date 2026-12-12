@@ -1,5 +1,11 @@
 # @jevitate/cli
 
+## 0.34.1
+
+### Patch Changes
+
+- b3eb0ca: Allow a manual staging release retry to verify the tested package artifact and restore the publication receipt when the version is already on npm.
+
 ## 0.34.0
 
 ### Minor Changes
