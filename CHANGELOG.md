@@ -5,6 +5,12 @@ All notable changes to this project are documented in this file. The format is b
 [Semantic Versioning](https://semver.org/) (pre-1.0: a minor version bump may include
 behaviour changes).
 
+## [0.34.1] – 2026-12-12
+
+### Fixed
+
+- Restore the staging publication receipt on an explicit retry after the packages become available on npm.
+
 ## [0.34.0] – 2026-12-12
 
 ### Added

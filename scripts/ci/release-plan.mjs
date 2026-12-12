@@ -3,8 +3,8 @@
 // gathers the facts (versions, pending changesets, what npm already has) and acts on the mode.
 //
 //   version - main, changesets pending: `changeset version`, push changeset-release/main.
-//   next    - staging, a version npm doesn't have: publish the tree's tested tarballs with
-//             dist-tag `next` (the release candidate; `npm i -g @jevitate/cli@next`).
+//   next    - staging, a missing version or explicit retry: run the npm job with the tree's
+//             tested tarballs. Existing versions are skipped by that job.
 //   latest  - a pushed vX.Y.Z tag (or a manual run with `publish` on main): point dist-tag
 //             `latest` at the version (published by the staging run), publishing the tested tarballs first only if npm lacks the version
 //             (the staging step was skipped or failed); then package tags, vX.Y.Z and the
@@ -47,7 +47,11 @@ export function planRelease(f) {
   if (f.event === "workflow_dispatch" && !f.publishInput) return none("manual run without `publish` (plan only)");
   const missing = !f.onNpm.cli || !f.onNpm.alias;
   if (channel === "staging") {
-    return missing ? { mode: "next", needsArtifact: true, reason: `${f.version} is not on npm: publish it as next` } : none(`${f.version} is already on npm`);
+    if (missing) return { mode: "next", needsArtifact: true, reason: `${f.version} is not on npm: publish it as next` };
+    if (f.event === "workflow_dispatch" && f.publishInput) {
+      return { mode: "next", needsArtifact: true, reason: `retry the staging npm job for ${f.version}` };
+    }
+    return none(`${f.version} is already on npm`);
   }
   if (f.refType !== "tag" && f.event === "push") {
     return none(`${f.version} is ready for prod: push the tag (git tag -a v${f.version} -m v${f.version} origin/main && git push origin v${f.version})`);
