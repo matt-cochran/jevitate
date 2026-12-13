@@ -856,7 +856,7 @@
   textIncludesCI: function
   waitForOutcome: function
 
-# @jevitate/journey (217 exports)
+# @jevitate/journey (238 exports)
   ANCHORED_STRATEGIES: array
   ANCHOR_BOUNDARIES: array
   ANCHOR_NAME_MAX: const (number)
@@ -866,6 +866,14 @@
   ANSWER_QUESTIONS: array
   ANSWER_VALUES: array
   APPROVAL_CHANNELS: array
+  AX_ACTOR_KINDS: array
+  AX_CAPABILITIES: array
+  AX_CONTRACT_VERSION: const (string)
+  AX_EXTENSION_FIXTURE: object
+  AX_EXTENSION_MAJOR: const (number)
+  AX_EXTENSION_NAMESPACE: const (string)
+  AX_SOURCE_KINDS: array
+  AX_SURFACES: array
   AcceptedFindingsSchema: object
   AnchorEditError: class
   AnnotationDraftMismatchError: class
@@ -876,6 +884,14 @@
   ApprovalProvenanceSchema: object
   ApprovalViolationSchema: object
   ApprovalsReportSchema: object
+  AxActorExecutionDescriptorSchema: object
+  AxAuthorityRefSchema: object
+  AxDoneCheckRefSchema: object
+  AxEventSchema: object
+  AxEvidenceIdSchema: object
+  AxExecutionDescriptorSchema: object
+  AxExtensionSchema: object
+  AxInputBindingSchema: object
   CAMPAIGN_LIMITS: object
   CATALOG_ID_RE: object
   CLAIM_BASES: array
@@ -973,6 +989,7 @@
   applyAnnotationDraft: function
   assertionRefsBound: function
   assertionSiteKey: function
+  baselineBeforeThresholds: function
   bindParams: function
   checkCompatibility: function
   checkJobStory: function
@@ -980,6 +997,7 @@
   checkStatement: function
   classifyHandback: function
   classifyReplay: function
+  compareAx: function
   controlCanChangeVerdict: function
   declaredNonSecretParams: function
   declaredTargetedProofFor: function
@@ -988,6 +1006,7 @@
   doneCheckPlaceholders: function
   doneCheckScope: function
   endStateIsolationNotes: function
+  executeAxReplay: function
   flatJourneySteps: function
   formatAnnotationChanges: function
   handoffKey: function
@@ -1027,6 +1046,7 @@
   mutationWriteMatches: function
   needsFinalNetworkObservation: function
   needsRelaxedReplay: function
+  negotiateAxExtension: function
   nextTargetedRelaxation: function
   outputKeyFields: function
   ownAssertions: function
@@ -1041,6 +1061,7 @@
   parseDoneCheck: function
   planJourneyMutations: function
   prefixLandingPath: function
+  projectJourneezeObservation: function
   readRecords: function
   recordFingerprint: function
   relaxedMutationReplay: function
@@ -1085,14 +1106,20 @@
   percentile: function
   runLoadTest: function
 
-# @jevitate/mcp-facade (29 exports)
+# @jevitate/mcp-facade (35 exports)
   ALLOWED_TOOLS: array
+  AX_CAPABILITIES: array
+  AX_CONTRACT_MAJOR: const (number)
+  AX_CONTRACT_VERSION: const (string)
+  AX_DISCOVERY_DESCRIPTOR: object
   FORBIDDEN_TOOLS: array
   JourneyRunRefusedError: class
   QUEUE_JOURNEY_SECRET_CODE: const (string)
   QueueJourneyRefusedError: class
   aiGenerateText: function
   assertJourneyRunnable: function
+  axToolName: function
+  discoverAxCapabilities: function
   facadeApproveAction: function
   facadeCancelCommand: function
   facadeGetCommand: function

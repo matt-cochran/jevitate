@@ -250,6 +250,11 @@ const REFUSALS = (): Readonly<Record<string, Refusals | { readonly exempt: strin
   "locator-health": { cases: [["--journey", "a", "--run", missing], ["--journey", "../x"], ["--run", missing]] },
   // #464: an unknown bundle format; an unusable Journeeze URL (never a key flag: there is none).
   "catalog export": { cases: [["--format", "csv", "--out", join(dir, "bundle")], ["--out", join(dir, "bundle")]] },
+  "ax-report": { cases: [[missing, "--tenant", "tenant", "--product", "product", "--job", "job", "--outcome", "outcome"]] },
+  "publish journeeze-ax-bridge": { cases: [[]] },
+  "publish journeeze-observations": { cases: [[]] },
+  "publish journeeze-replay-work": { cases: [[], ["unapproved-fixture"]] },
+  "publish journeeze-help": { cases: [[]] },
   "connect journeeze": { cases: [["--url", "not-a-url"], ["--url", "ftp://journeeze.test"], ["--url", "https://u:p@journeeze.test"], ["--key", "jzu_x"]] },
   "publish journeeze": { exempt: "#464: no file, id or number input — the bundle comes from the project's catalog and the key from jevitate's secret store" },
   // #433: an unknown persona/job, a malformed --reviewed-hash, an invalid catalog file.

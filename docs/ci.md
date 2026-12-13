@@ -538,6 +538,22 @@ jevitate check --suite ci/jevitate-suite.json --evidence-input ci/proof-input.js
 When the decision is `run`, inspect `changedInputs` and run the full campaign deliberately (or
 from that change-triggered job). Never schedule a campaign solely because time elapsed.
 
+## Compare local AX observations
+
+`ax-report` reads the same saved JSON event arrays accepted by `publish journeeze-observations`.
+Select the exact tenant, product, job and outcome recorded in the file.
+
+```bash
+jevitate ax-report current.json --tenant tenant-1 --product product-1 --job checkout --outcome confirmed \
+  --by surface --baseline previous.json --json
+```
+
+Group by `surface`, `actor_kind` or `guidance`. The report keeps real and synthetic observations in separate
+cohorts, with independent run counts, resistance metrics and verified outcomes. An optional saved baseline
+adds metrics for the same cohort. The report is read-only and applies no threshold. It exits 2 when the
+current file contains no matching observation. A [saved Work replay](ax-saved-work-replay.md)
+can create this file with `--ax-report-out`.
+
 ## Consolidated defect report and baseline diff
 
 Each run writes its own result: goal, coverage/exploratory, adversarial, feature, usability,

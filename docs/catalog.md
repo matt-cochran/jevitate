@@ -763,3 +763,11 @@ status` with `--require-approvals --allow-channels tty,pr-review` re-verify ever
 **Not yet:** cryptographic signing of approvals (for example with the approver's SSH key on a
 hardware key, or one with a passphrase) would bind each approval to a person's key. It is the
 strongest option and is future work.
+
+### Export approved AX playbooks for Junior
+
+Use `jevitate catalog export --format journeeze-bundle --out <directory> --playbooks-out <file>` to
+write a Junior companion beside the bundle directory. Each playbook is tied to an approved Job,
+a promoted Journey, and the content hash of the reviewed guidance. Export requires a current
+interactive approval or a fresh verification of the recorded Forge review for both the Job
+and linked Journey. The companion carries guidance and no runtime evidence or credentials.

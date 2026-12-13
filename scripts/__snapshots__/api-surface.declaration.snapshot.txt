@@ -1346,7 +1346,7 @@
   VisualVerdict: interface
   waitForOutcome: function
 
-# @jevitate/journey (358 exports)
+# @jevitate/journey (394 exports)
   AcceptedFindings: interface
   AcceptedFindingsSchema: variable
   addAnchor: function
@@ -1393,6 +1393,36 @@
   assertionRefsBound: function
   assertionSiteKey: function
   AssertionVerdict: type-alias
+  AX_ACTOR_KINDS: variable
+  AX_CAPABILITIES: variable
+  AX_CONTRACT_VERSION: variable
+  AX_EXTENSION_FIXTURE: variable
+  AX_EXTENSION_MAJOR: variable
+  AX_EXTENSION_NAMESPACE: variable
+  AX_SOURCE_KINDS: variable
+  AX_SURFACES: variable
+  AxActorExecutionDescriptor: type-alias
+  AxActorExecutionDescriptorSchema: variable
+  AxActorKind: type-alias
+  AxAuthorityRef: type-alias
+  AxAuthorityRefSchema: variable
+  AxCapability: type-alias
+  AxComparisonDimension: type-alias
+  AxDoneCheckRef: type-alias
+  AxDoneCheckRefSchema: variable
+  AxEvent: type-alias
+  AxEventSchema: variable
+  AxEvidenceIdSchema: variable
+  AxExecutionDescriptorSchema: variable
+  AxExtension: type-alias
+  AxExtensionSchema: variable
+  AxInputBinding: type-alias
+  AxInputBindingSchema: variable
+  AxNegotiation: interface
+  AxPlaybook: type-alias
+  AxReplayOutcome: interface
+  AxSurface: type-alias
+  baselineBeforeThresholds: function
   BaseTimedRun: interface
   bindParams: function
   CAMPAIGN_LIMITS: variable
@@ -1425,6 +1455,7 @@
   ClaimVerdict: type-alias
   classifyHandback: function
   classifyReplay: function
+  compareAx: function
   controlCanChangeVerdict: function
   declaredNonSecretParams: function
   declaredTargetedProofFor: function
@@ -1452,6 +1483,7 @@
   E_DONE_CHECK_SHAPE: variable
   E_DONE_CHECK_SYNTAX: variable
   endStateIsolationNotes: function
+  executeAxReplay: function
   EXTENSION_NAMESPACE_RE: variable
   Extensions: type-alias
   ExtensionsSchema: variable
@@ -1518,6 +1550,8 @@
   JobStage: type-alias
   JobStep: type-alias
   JobStepSchema: variable
+  JourneezeEvidenceBinding: interface
+  JourneezeObservation: interface
   Journey: interface
   JourneyAnchor: interface
   JourneyAnchorListing: interface
@@ -1605,6 +1639,7 @@
   mutationWriteMatches: function
   needsFinalNetworkObservation: function
   needsRelaxedReplay: function
+  negotiateAxExtension: function
   nextTargetedRelaxation: function
   OUTCOME_DIRECTIONS: variable
   OUTCOME_GULFS: variable
@@ -1635,6 +1670,7 @@
   PersonaReviewSchema: variable
   planJourneyMutations: function
   prefixLandingPath: function
+  projectJourneezeObservation: function
   ProofWaiver: type-alias
   ProofWaiverSchema: variable
   ProposalStep: type-alias
@@ -1724,13 +1760,25 @@
   RunModeledCapacityConfig: interface
   UnauthorizedLoadTargetError: class
 
-# @jevitate/mcp-facade (45 exports)
+# @jevitate/mcp-facade (57 exports)
   aiGenerateText: function
   AiGenerateTextArgs: interface
   AiGenerateTextResult: interface
   ALLOWED_TOOLS: variable
   assertJourneyRunnable: function
+  AX_CAPABILITIES: variable
+  AX_CONTRACT_MAJOR: variable
+  AX_CONTRACT_VERSION: variable
+  AX_DISCOVERY_DESCRIPTOR: variable
+  AxAuthorizationSource: type-alias
+  AxCapability: interface
+  AxCapabilityArgument: interface
+  AxDiscoveryDescriptor: interface
+  AxRisk: type-alias
+  AxSurface: type-alias
+  axToolName: function
   Capability: interface
+  discoverAxCapabilities: function
   facadeApproveAction: function
   facadeCancelCommand: function
   facadeGetCommand: function

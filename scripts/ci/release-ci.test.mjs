@@ -22,6 +22,12 @@ describe("planRelease (#534)", () => {
     expect(planRelease({ ...base, onNpm: { cli: true, alias: true } }).mode).toBe("none");
   });
 
+  it("an explicit staging retry runs the npm job even when both versions exist", () => {
+    const retry = { ...base, event: "workflow_dispatch", publishInput: true, onNpm: { cli: true, alias: true } };
+    expect(planRelease(retry)).toMatchObject({ mode: "next", needsArtifact: true });
+    expect(planRelease({ ...retry, publishInput: false }).mode).toBe("none");
+  });
+
   it("a push to staging with pending changesets fails naming the count and dev first", () => {
     expect(() => planRelease({ ...base, pending: 2 })).toThrow(/2 changeset\(s\) pending.*version them on dev first/);
   });

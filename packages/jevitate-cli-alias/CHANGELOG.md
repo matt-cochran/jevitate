@@ -1,5 +1,24 @@
 # jevitate
 
+## 0.34.1
+
+### Patch Changes
+
+- b3eb0ca: Allow a manual staging release retry to verify the tested package artifact and restore the publication receipt when the version is already on npm.
+- Updated dependencies [b3eb0ca]
+  - @jevitate/cli@0.34.1
+
+## 0.34.0
+
+### Minor Changes
+
+- Evaluate human and agent journeys against shared job outcomes. Export approved agent playbooks, publish scoped resistance observations, and use Journeeze Help and Work with independent verification.
+
+### Patch Changes
+
+- Updated dependencies
+  - @jevitate/cli@0.34.0
+
 ## 0.33.0
 
 ### Minor Changes

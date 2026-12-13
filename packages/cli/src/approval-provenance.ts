@@ -15,6 +15,7 @@ import {
   journeyEntry,
   PrReviewCache,
   prReviewCacheDir,
+  reverifyPrReview,
   reverifyPrReviewCached,
   verifyPrReviewForApproval,
   type ForgeFactory,
@@ -448,6 +449,22 @@ export interface PrReviewCheckDeps {
   readonly gitTracked?: GitTracked;
   /** The project data dir whose `cache/pr-review/` caches positive re-verifications (null: no cache). */
   readonly catalogDir?: string | null;
+}
+
+/** Fresh verification for a consumer that requires the review to still be active at export. */
+export async function verifyCurrentPrApproval(
+  catalog: Catalog,
+  kind: ApprovalViolation["kind"],
+  id: string,
+  contentHash: string,
+  approval: { contentHash: string; provenance?: ApprovalProvenance } | undefined,
+  deps: Pick<PrReviewCheckDeps, "env" | "forge">,
+): Promise<boolean> {
+  const provenance = approval?.provenance;
+  if (approval?.contentHash !== contentHash || provenance?.channel !== "pr-review" || provenance.pr === undefined) return false;
+  const entry = recordedEntry(catalog, kind, id, contentHash);
+  return entry !== null
+    && (await reverifyPrReview(entry, provenance.pr, deps.env ?? process.env, deps.forge ?? githubForgeFactory)).ok;
 }
 
 /**

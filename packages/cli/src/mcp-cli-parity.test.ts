@@ -40,8 +40,16 @@ const NATIVE_MCP_TO_CLI: Readonly<Record<string, readonly string[]>> = {
   verify_fix: ["verify-fix"],
 };
 
+/** Protocol-specific MCP introspection has no runnable CLI command. */
+const MCP_PROTOCOL_ONLY: Readonly<Record<string, string>> = {
+  ax_capabilities: "advertises this MCP server's AX capability IDs, schemas and authority sources before a client chooses a tool",
+};
+
 /** CLI commands deliberately NOT reachable over MCP, and why. Nothing else may be missing. */
 const EXCLUDED: Readonly<Record<string, string>> = {
+  "ax-report": "reads explicitly selected evidence files on the operator host",
+  "publish journeeze-replay-work": "replays the digest-bound Work fixture from the configured host",
+  "publish journeeze-help": "reads published help using the scoped bearer configured on the host",
   "journey waive-proof": "#708: a reasoned proof waiver requires typed human terminal confirmation and refuses MCP, CI and noninteractive channels",
   "hint journeeze dismiss": "#677: dismissing a local product hint is a person's interactive terminal preference; the command refuses MCP and CI before writing preferences",
   "hint journeeze disable": "#677: disabling local product hints is a person's interactive terminal preference; the command refuses MCP and CI before writing preferences",
@@ -68,6 +76,8 @@ const EXCLUDED: Readonly<Record<string, string>> = {
   "browser-path": "#450: host introspection for project scripts (browsers dir, pinned revision, executable path); no run capability to expose over MCP",
   "journey migrate":
     "#467/#497: a one-time rewrite of the repo's Journeys and recordings (--step-ids mints step ids; --labels stores step display labels) that the operator runs once and commits — a repo rewrite the operator runs and commits; replays the app (--labels). Not an agent capability; review_journey stale: true lists what then needs re-approval",
+  "publish journeeze-ax-bridge": "standalone stdio server started by the configured host with scoped Journeeze credentials; an MCP client is already connected to its server",
+  "publish journeeze-observations": "the host selects the evidence file and supplies the scoped Journeeze bearer outside MCP arguments; evaluation cannot choose host files or delivery authority",
   "connect journeeze":
     "#464: handles the Journeeze upload key (read from stdin without echo, stored in jevitate's secret store): a key never passes through a model or an MCP argument. publish_to_journeeze uses the stored key without ever seeing it",
   doctor:
@@ -104,7 +114,10 @@ for (const { tool, command } of specCommands()) (MCP_TO_CLI[tool] ??= []).push(c
 
 describe("#254: every MCP tool has a CLI command", () => {
   it("maps every ALLOWED_TOOLS entry (and nothing else)", () => {
-    expect(Object.keys(MCP_TO_CLI).sort(), "a new MCP tool needs a CLI command and an entry here").toEqual([...ALLOWED_TOOLS].sort());
+    const protocolOnly = Object.keys(MCP_PROTOCOL_ONLY);
+    expect(protocolOnly.every(name => MCP_TO_CLI[name] === undefined)).toBe(true);
+    expect(Object.values(MCP_PROTOCOL_ONLY).every(reason => reason.length > 20)).toBe(true);
+    expect([...Object.keys(MCP_TO_CLI), ...protocolOnly].sort(), "a new MCP tool needs a CLI command or a protocol-specific reason").toEqual([...ALLOWED_TOOLS].sort());
   });
 
   it.each(Object.entries(MCP_TO_CLI))("%s → an existing jevitate command", (_tool, paths) => {
